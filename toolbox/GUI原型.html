@@ -1,0 +1,905 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>达芬奇算力卡工具箱</title>
+<link rel="icon" type="image/png" href="logo.png">
+<style>
+:root{
+  --bg:#0e1420; --panel:#151d2b; --card:#1b2534; --card-hi:#223044;
+  --border:#2a3a4f; --border-strong:#3a5170;
+  --text:#e8eef7; --dim:#93a4bb; --faint:#64748b;
+  --accent:#5ac8fa; --accent-bg:#153244;
+  --ok:#4ade80; --warn:#fbbf24; --off:#64748b; --err:#f87171;
+  --r:10px;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+/* 外链统一样式：覆盖浏览器默认蓝/下划线（深色背景下看不清）。
+   跟随主题文字色与强调色，字号与正文一致；hover 才高亮。 */
+a{color:var(--text);text-decoration:none;border-bottom:1px solid var(--border-strong);transition:color .15s,border-color .15s}
+a:hover{color:var(--accent);border-bottom-color:var(--accent)}
+a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+body{
+  min-height:100vh;background:var(--bg);color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;
+  display:flex;align-items:flex-start;justify-content:center;padding:16px 18px;
+}
+.app{width:100%;max-width:1600px;background:var(--panel);border:1px solid var(--border);border-radius:14px;overflow:hidden}
+button{font:inherit;color:inherit;cursor:pointer;border:none;background:none}
+
+/* 标题栏 */
+.titlebar{display:flex;align-items:center;gap:13px;padding:15px 22px;border-bottom:1px solid var(--border)}
+.logo{width:38px;height:38px;border-radius:9px;object-fit:cover;flex-shrink:0;display:block}
+.title-info{flex:1}
+.title-info h1{font-size:16px;font-weight:650;letter-spacing:.3px}
+.title-info p{font-size:11.5px;color:var(--dim);margin-top:3px}
+.win-dots{display:flex;gap:8px}
+.win-dots i{width:11px;height:11px;border-radius:50%;background:var(--border);display:block}
+
+/* 横幅 */
+.notice{display:flex;align-items:center;gap:11px;margin:16px 22px 0;padding:11px 14px;background:var(--card);border-left:3px solid var(--warn);border-radius:5px;font-size:12.5px;color:var(--warn)}
+.notice span{color:var(--dim)}
+.notice b{color:var(--warn);font-weight:600}
+.notice.danger{border-left-color:var(--err);color:var(--err)}
+.notice.danger b{color:var(--err)}
+.hw{margin:10px 22px 0;padding:13px 16px;background:var(--card);border:1px solid var(--border);border-radius:var(--r)}
+.hw-head{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;color:var(--ok)}
+.hw-head .tag{font-size:10px;color:var(--dim);font-weight:400;padding:2px 7px;border:1px solid var(--border);border-radius:4px}
+.hw-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:11px}
+.hw-item{border-left:2px solid var(--border-strong);padding-left:11px}
+.hw-item .k{font-size:10.5px;color:var(--faint)}
+.hw-item .v{font-size:12.5px;color:var(--text);margin-top:3px;font-weight:500}
+.hw-item .sub{font-size:10.5px;color:var(--dim);margin-top:2px}
+
+/* ===== 二级页通用：检测中心 / 启动过程 ===== */
+.subpage{padding:0 22px 20px}
+.page-head{display:flex;align-items:center;gap:12px;padding:16px 0 13px;border-bottom:1px solid var(--border);margin-bottom:15px}
+.page-head .back{padding:6px 11px;border:1px solid var(--border);border-radius:6px;font-size:11.5px;color:var(--dim)}
+.page-head .back:hover{border-color:var(--border-strong);color:var(--text)}
+.page-head h2{font-size:15px;font-weight:600}
+.page-head .hint{font-size:11px;color:var(--faint);margin-left:auto}
+.page-actions{display:flex;gap:8px;margin-left:auto}
+.page-actions button{padding:6px 12px;border:1px solid var(--border);border-radius:6px;font-size:11.5px;color:var(--dim)}
+.page-actions button:hover{border-color:var(--accent);color:var(--accent)}
+
+/* 标签条 */
+.tabs{display:flex;gap:5px;margin-bottom:15px;border-bottom:1px solid var(--border)}
+.tab{padding:9px 15px;font-size:12px;color:var(--dim);border-bottom:2px solid transparent;margin-bottom:-1px}
+.tab:hover{color:var(--text)}
+.tab.on{color:var(--accent);border-bottom-color:var(--accent)}
+.tabpane{display:none}
+.tabpane.on{display:block}
+
+/* 结论横幅 */
+.verdict-banner{padding:14px 16px;background:var(--card);border:1px solid var(--border);border-left:3px solid var(--ok);border-radius:var(--r);margin-bottom:14px}
+.verdict-banner.bad{border-left-color:var(--err)}
+.verdict-banner .vh{display:flex;align-items:center;gap:9px;font-size:14px;font-weight:600;color:var(--ok)}
+.verdict-banner.bad .vh{color:var(--err)}
+.verdict-banner .vl{font-size:12px;color:var(--dim);margin-top:7px;line-height:1.65}
+.verdict-banner .vl .li{display:flex;gap:7px;align-items:flex-start;margin-top:4px}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex-shrink:0;margin-top:5px}
+.dot.ok{background:var(--ok)}.dot.warn{background:var(--warn)}.dot.err{background:var(--err)}.dot.off{background:var(--off)}
+
+/* 两列卡片网格 */
+.dgrid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.dcard{background:var(--card);border:1px solid var(--border);border-radius:var(--r);padding:14px 16px}
+.dcard h3{font-size:12px;color:var(--dim);font-weight:500;letter-spacing:.6px;margin-bottom:11px;display:flex;align-items:center;gap:7px}
+.dcard h3::before{content:'';width:3px;height:12px;background:var(--accent);border-radius:2px}
+.kv{display:flex;justify-content:space-between;gap:14px;padding:7px 0;border-bottom:1px solid var(--border);font-size:12px}
+.kv:last-child{border-bottom:none}
+.kv .k{color:var(--faint);flex-shrink:0}
+.kv .v{color:var(--text);text-align:right;word-break:break-all}
+.kv .v.ok{color:var(--ok)}.kv .v.warn{color:var(--warn)}.kv .v.err{color:var(--err)}
+.dlist{display:flex;flex-direction:column;gap:9px}
+.ditem{padding:9px 11px;background:var(--panel);border:1px solid var(--border);border-radius:7px}
+.ditem .dh{display:flex;align-items:center;gap:8px;font-size:12px}
+.ditem .dh .nm{font-weight:500}
+.ditem .dm{font-size:11px;color:var(--faint);margin-top:5px;line-height:1.55}
+.tag{font-size:9.5px;padding:2px 7px;border-radius:4px;border:1px solid var(--border);color:var(--dim)}
+.tag.ok{color:var(--ok);border-color:var(--ok)}
+.tag.warn{color:var(--warn);border-color:var(--warn)}
+.tag.err{color:var(--err);border-color:var(--err)}
+.raw{white-space:pre-wrap;word-break:break-word;font-family:var(--font-mono,monospace);font-size:11.5px;line-height:1.7;color:var(--dim);background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:14px 16px;max-height:560px;overflow:auto}
+.hist{width:100%;border-collapse:collapse;font-size:12px}
+.hist th{text-align:left;color:var(--faint);font-weight:500;padding:9px 11px;border-bottom:1px solid var(--border)}
+.hist td{padding:10px 11px;border-bottom:1px solid var(--border);color:var(--text)}
+.hist tr:hover td{background:var(--card)}
+.stamp{font-size:10.5px;color:var(--faint);text-align:right;margin-top:12px}
+
+/* 启动过程时间线 */
+.tl{position:relative;padding-left:26px}
+.tl::before{content:'';position:absolute;left:7px;top:6px;bottom:6px;width:1px;background:var(--border)}
+.tl-step{position:relative;padding:10px 0 15px}
+.tl-step::before{content:'';position:absolute;left:-23px;top:14px;width:9px;height:9px;border-radius:50%;background:var(--panel);border:2px solid var(--border-strong)}
+.tl-step.done::before{background:var(--ok);border-color:var(--ok)}
+.tl-step .th{font-size:12.5px;color:var(--text)}
+.tl-step .td{font-size:11px;color:var(--faint);margin-top:4px;white-space:pre-wrap;word-break:break-word}
+.launch-warn{padding:16px 18px;background:var(--card);border:1px solid var(--warn);border-radius:var(--r);margin-bottom:15px}
+.launch-warn .lw-title{font-size:15px;color:var(--warn);font-weight:600}
+.launch-warn .lw-body{font-size:12.5px;color:var(--text);margin-top:8px;line-height:1.6}
+.launch-warn .lw-count{font-size:22px;color:var(--accent);font-weight:600;margin:10px 0}
+.launch-warn .lw-note{font-size:11px;color:var(--faint);margin-top:6px}
+.tl-meta{display:flex;gap:26px;flex-wrap:wrap;padding:13px 16px;background:var(--card);border:1px solid var(--border);border-radius:var(--r);margin-bottom:15px}
+.tl-meta div{min-width:110px}
+.tl-meta .k{font-size:10.5px;color:var(--faint)}
+.tl-meta .v{font-size:14px;color:var(--accent);margin-top:4px}
+
+/* 主网格 */
+.main{display:grid;grid-template-columns:1.15fr .85fr;gap:18px;padding:18px 22px 20px}
+.section-label{font-size:10.5px;letter-spacing:1.3px;color:var(--faint);margin-bottom:10px;display:flex;align-items:center;gap:9px}
+.section-label::after{content:'';flex:1;height:1px;background:var(--border)}
+
+/* 功能按钮 */
+.hero{display:flex;align-items:center;gap:12px;width:100%;padding:14px 16px;background:var(--card);border:1px solid var(--border);border-radius:var(--r);text-align:left;margin-bottom:9px;transition:background .15s,border-color .15s,transform .15s}
+.hero:hover{background:var(--card-hi);border-color:var(--border-strong);transform:translateX(2px)}
+.hero.primary{background:var(--accent-bg);border-color:var(--accent)}
+.hero .ic{width:34px;height:34px;border-radius:8px;background:var(--panel);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;color:var(--accent);flex-shrink:0}
+.hero.primary .ic{background:var(--accent);border-color:var(--accent);color:#0a1420}
+.hero .body{flex:1}
+.hero .name{font-size:14px;font-weight:600;display:flex;align-items:center;gap:8px}
+.badge{font-size:9.5px;padding:2px 7px;border-radius:4px;background:var(--accent);color:#0a1420;font-weight:700}
+.tag-mini{font-size:9.5px;padding:2px 7px;border-radius:4px;background:var(--panel);border:1px solid var(--border-strong);color:var(--dim);font-weight:400}
+.hero .desc{font-size:11.5px;color:var(--dim);margin-top:4px}
+.hero .arrow{color:var(--accent);opacity:0;transition:opacity .15s}
+.hero:hover .arrow{opacity:1}
+.quick{display:flex;gap:16px;margin:13px 2px 0;font-size:11.5px;color:var(--dim)}
+.quick button{color:var(--dim);padding:3px 0;border-bottom:1px dashed var(--border-strong)}
+.quick button:hover{color:var(--accent);border-bottom-color:var(--accent)}
+/* 快捷链接下方的独立次级入口（如"启动前检查"）：比小字链接醒目，但不占主按钮位 */
+.extra-btn{display:flex;align-items:center;justify-content:space-between;width:100%;margin-top:10px;padding:10px 15px;background:transparent;border:1px dashed var(--border-strong);border-radius:var(--r);font-size:12px;color:var(--dim);transition:background .15s,border-color .15s,color .15s}
+.extra-btn:hover{background:var(--card-hi);border-color:var(--accent);color:var(--accent)}
+.extra-btn .x-note{font-size:10.5px;color:var(--faint)}
+.more-btn{display:flex;align-items:center;justify-content:space-between;width:100%;margin-top:16px;padding:11px 15px;background:var(--card);border:1px solid var(--border);border-radius:var(--r);font-size:12.5px;color:var(--dim);transition:background .15s,border-color .15s}
+.more-btn:hover{background:var(--card-hi);border-color:var(--border-strong);color:var(--text)}
+.more-btn .cnt{font-size:10.5px;color:var(--faint)}
+
+/* 状态区 */
+.status{background:var(--card);border:1px solid var(--border);border-radius:var(--r);padding:14px 16px}
+.srow{display:flex;align-items:center;justify-content:space-between;padding:8px 0;font-size:12px;border-bottom:1px solid var(--border)}
+.srow:last-child{border-bottom:none}
+.srow .k{color:var(--dim);display:flex;align-items:center;gap:7px}
+.srow .v{display:flex;align-items:center;gap:7px;font-weight:500}
+.dot{width:7px;height:7px;border-radius:50%;flex-shrink:0}
+.dot.ok{background:var(--ok)} .dot.warn{background:var(--warn)} .dot.off{background:var(--off)} .dot.err{background:var(--err)}
+.v.ok{color:var(--ok)} .v.warn{color:var(--warn)} .v.off{color:var(--faint)} .v.txt{color:var(--text)}
+.log-wrap{margin-top:14px}
+.log-bar{display:flex;align-items:center;gap:8px;margin-top:14px;padding:7px 10px;background:var(--card);border:1px solid var(--border);border-radius:7px}
+.log-bar .lb{font-size:11px;color:var(--faint);margin-right:auto;letter-spacing:.5px}
+.log-bar button{font-size:11px;color:var(--dim);padding:4px 9px;border:1px solid var(--border-strong);border-radius:5px;background:var(--panel)}
+.log-bar button:hover{color:var(--accent);border-color:var(--accent)}
+.log{
+  background:#0b111c;border:1px solid var(--border);border-radius:var(--r);
+  padding:12px 14px;height:330px;
+  overflow-y:auto;overflow-x:hidden;
+  user-select:text;-webkit-user-select:text;cursor:text;
+  font-family:Consolas,"Cascadia Code",monospace;font-size:11.5px;line-height:1.75;
+  scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent;
+}
+.log::-webkit-scrollbar{width:10px}
+.log::-webkit-scrollbar-track{background:transparent}
+.log::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:5px;border:2px solid #0b111c}
+.log .l{display:flex;gap:9px;white-space:pre-wrap;word-break:break-all}
+.log .t{color:var(--faint);flex-shrink:0}
+.log .m{color:var(--dim);user-select:text}
+.log .m.ok{color:var(--ok)} .log .m.hl{color:var(--accent)} .log .m.warn{color:var(--warn)} .log .m.err{color:var(--err)}
+
+/* 全局日志坞（所有页面常驻） */
+.log-dock{padding:0 22px 16px}
+.log-dock .log{height:300px}
+
+/* 底栏 */
+.statusbar{display:flex;align-items:center;gap:18px;padding:11px 22px;border-top:1px solid var(--border);background:#0c121d;font-size:11px;color:var(--faint)}
+.statusbar .item{display:flex;align-items:center;gap:7px}
+.statusbar .spacer{flex:1}
+kbd{padding:2px 6px;border:1px solid var(--border-strong);border-radius:4px;background:var(--card);font-family:inherit;font-size:10px;color:var(--dim)}
+.link-btn{color:var(--dim);padding:2px 0;border-bottom:1px solid transparent}
+.link-btn:hover{color:var(--accent);border-bottom-color:var(--accent)}
+
+/* 工具页 / 关于页 */
+.subpage{padding:20px 22px 24px}
+.page-head{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+.back{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--dim);padding:6px 11px;border:1px solid var(--border);border-radius:6px;background:var(--card)}
+.back:hover{color:var(--accent);border-color:var(--border-strong)}
+.page-head h2{font-size:15px;font-weight:600}
+.page-head .hint{font-size:11px;color:var(--faint);margin-left:auto}
+.group{margin-bottom:20px}
+.tool-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.tool{display:flex;align-items:flex-start;gap:11px;padding:13px 14px;background:var(--card);border:1px solid var(--border);border-radius:var(--r);text-align:left;transition:background .15s,border-color .15s,transform .15s}
+.tool:hover{background:var(--card-hi);border-color:var(--border-strong);transform:translateY(-2px)}
+.tool .ic{width:30px;height:30px;border-radius:7px;background:var(--panel);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;color:var(--accent);flex-shrink:0}
+.tool .b{flex:1}
+.tool .n{font-size:12.5px;font-weight:600;display:flex;align-items:center;gap:7px}
+.tool .d{font-size:10.5px;color:var(--dim);margin-top:4px;line-height:1.5}
+.mini-tag{font-size:9px;padding:1px 6px;border-radius:4px;border:1px solid var(--border-strong);color:var(--faint);font-weight:400}
+.mini-tag.ro{color:var(--ok);border-color:var(--ok)}
+.mini-tag.cf{color:var(--warn);border-color:var(--warn)}
+
+/* 关于页 */
+.about-grid{display:grid;grid-template-columns:1.1fr .9fr;gap:18px}
+.about-card{background:var(--card);border:1px solid var(--border);border-radius:var(--r);padding:20px}
+.about-card h3{font-size:13px;font-weight:600;margin-bottom:10px;display:flex;align-items:center;gap:8px}
+.about-card p{font-size:12px;line-height:1.75;color:var(--dim)}
+.about-card .ver{font-size:11px;color:var(--faint);margin-top:6px}
+.tags{display:flex;flex-wrap:wrap;gap:7px;margin:14px 0}
+.tags span{font-size:10.5px;padding:4px 9px;border:1px solid var(--border-strong);border-radius:5px;color:var(--dim)}
+.outline-btn{display:inline-flex;align-items:center;gap:8px;margin-top:8px;padding:9px 13px;border:1px solid var(--border-strong);border-radius:7px;font-size:12px;color:var(--text)}
+.outline-btn:hover{border-color:var(--accent);color:var(--accent)}
+.author{display:flex;align-items:center;gap:12px;width:100%;padding:12px;background:var(--panel);border:1px solid var(--border);border-radius:9px;text-align:left;margin-bottom:10px;color:var(--text);text-decoration:none;border-bottom:1px solid var(--border)}
+.author:hover{border-color:var(--accent)}
+.avatar{width:42px;height:42px;border-radius:50%;background:var(--accent-bg);border:1px solid var(--border-strong);display:flex;align-items:center;justify-content:center;color:var(--accent);flex-shrink:0}
+.author .an{font-size:13px;font-weight:600}
+.author .ap{font-size:11px;color:var(--faint);margin-top:3px}
+.author .go{margin-left:auto;color:var(--faint)}
+.doc-view{display:none;margin-top:14px;padding:14px;background:var(--panel);border:1px solid var(--border);border-radius:8px;font-size:11.5px;line-height:1.8;color:var(--dim);max-height:220px;overflow:auto}
+.doc-view.show{display:block}
+.doc-view h4{color:var(--text);font-size:12.5px;margin-bottom:6px}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="titlebar">
+    <img class="logo" src="logo.png" alt="logo">
+    <div class="title-info">
+      <h1>达芬奇算力卡工具箱</h1>
+      <p>假 FULL 修复 · 显示卡 + headless NVIDIA 算卡</p>
+    </div>
+    <div class="win-dots"><i></i><i></i><i></i></div>
+  </header>
+
+  <!-- ===== 主界面 ===== -->
+  <div id="pageMain">
+    <div class="notice">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/></svg>
+      <div><b>需要双显卡</b> <span>—— 一块物理显示卡 + 一块 headless NVIDIA 算卡。单卡机器无法修复。</span></div>
+    </div>
+
+    <div class="notice danger">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/></svg>
+      <div><b>切勿在设备管理器禁用/卸载虚拟显示驱动</b> <span>—— 本机实测会让 HnTrustCircleService 崩溃、系统硬卡死只能强重启。开关虚拟屏请用下面的「启用/禁用」按钮；真卡死了按 Ctrl+Shift+Alt+Q 或点「一键清残留」恢复。</span></div>
+    </div>
+
+    <div class="hw">
+      <div class="hw-head">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg>
+        硬件结构 OK · 双显卡 <span class="tag">开窗自动检测</span>
+      </div>
+      <div class="hw-grid">
+        <div class="hw-item"><div class="k">物理显示卡</div><div class="v">AMD Radeon RX 580</div><div class="sub">1920×1080 @ 60Hz · 有物理接口</div></div>
+        <div class="hw-item"><div class="k">物理卡驱动</div><div class="v">厂商驱动 23.x</div><div class="sub">微软基础显示 = 未装厂商驱动</div></div>
+        <div class="hw-item"><div class="k">NVIDIA 算卡</div><div class="v">NVIDIA Tesla V100-SXM2-16GB</div><div class="sub">无物理接口 · headless</div></div>
+        <div class="hw-item"><div class="k">算卡驱动 / 权限</div><div class="v">552.44</div><div class="sub">管理员权限：已获取</div></div>
+      </div>
+    </div>
+
+    <div class="main">
+      <section>
+        <div class="section-label">常用</div>
+        <!-- 按钮从 C# ActionCatalog 注入生成，HTML 不硬编码按钮（清单唯一来源） -->
+        <div id="launchButtons"></div>
+        <div class="quick" id="launchQuick"></div>
+        <div id="launchExtra"></div>
+        <button class="more-btn" id="moreBtn"><span>更多工具</span><span class="cnt" id="moreCnt">▾</span></button>
+      </section>
+
+      <section>
+        <div class="section-label">环境状态</div>
+        <div class="status" id="statusBox">
+          <div class="srow"><span class="k">达芬奇安装</span><span class="v off"><i class="dot off"></i>待检测</span></div>
+          <div class="srow"><span class="k">NVIDIA 算卡</span><span class="v off"><i class="dot off"></i>待检测</span></div>
+          <div class="srow"><span class="k">MTT VDD</span><span class="v off"><i class="dot off"></i>待检测</span></div>
+          <div class="srow"><span class="k">Zako 驱动</span><span class="v off"><i class="dot off"></i>待检测</span></div>
+          <div class="srow"><span class="k">MTT 绑定</span><span class="v off"><i class="dot off"></i>待检测</span></div>
+          <div class="srow"><span class="k">Zako 绑定</span><span class="v off"><i class="dot off"></i>待检测</span></div>
+          <div class="srow"><span class="k">Python（可选）</span><span class="v off"><i class="dot off"></i>待检测</span></div>
+        </div>
+        <div class="status" id="envBox" style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border)">
+          <div class="srow"><span class="k">Sunshine</span><span class="v off"><i class="dot off"></i>检测中…</span></div>
+          <div class="srow"><span class="k">串流会话</span><span class="v off"><i class="dot off"></i>检测中…</span></div>
+          <div class="srow"><span class="k">已配对设备</span><span class="v txt">检测中…</span></div>
+          <div class="srow"><span class="k">实测黑屏耗时</span><span class="v txt">检测中…</span></div>
+        </div>
+        <button class="tool" id="openDetect" style="width:100%;margin-top:10px">
+          <div class="ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg></div>
+          <div class="b"><div class="n">查看完整检测</div><div class="d">硬件 / 驱动 / 虚拟屏 / 绑卡逐项卡片</div></div>
+        </button>
+      </section>
+    </div>
+  </div>
+
+  <!-- ===== 工具列表页 ===== -->
+  <div id="pageTools" class="subpage hidden">
+    <div class="page-head">
+      <button class="back" id="toolsBack">← 返回</button>
+      <h2>更多工具</h2>
+      <span class="hint">全部按需触发 · 不常驻 · CPU 归零</span>
+    </div>
+
+    <!-- 工具页各组按钮从 C# ActionCatalog 注入生成；"传统菜单"套娃按钮不列入清单 -->
+    <div id="toolGroups"></div>
+  </div>
+
+  <!-- ===== 检测中心页（四标签共享一次取数） ===== -->
+  <div id="pageDetect" class="subpage hidden">
+    <div class="page-head">
+      <button class="back" id="detectBack">← 返回</button>
+      <h2>检测中心</h2>
+      <span class="hint">只读 · 不改变任何系统状态</span>
+      <div class="page-actions">
+        <button id="detectRefresh">重新检测</button>
+        <button id="detectCopy">复制结果</button>
+      </div>
+    </div>
+    <div class="tabs" id="detectTabs">
+      <button class="tab on" data-tab="overview">概览</button>
+      <button class="tab" data-tab="zako">Zako 专项</button>
+      <button class="tab" data-tab="diagnose">诊断报告</button>
+      <button class="tab" data-tab="history">启动历史</button>
+    </div>
+    <div id="paneOverview" class="tabpane on"></div>
+    <div id="paneZako" class="tabpane"></div>
+    <div id="paneDiagnose" class="tabpane"></div>
+    <div id="paneHistory" class="tabpane"></div>
+  </div>
+
+  <!-- ===== 启动过程页（6 模式共用时间线） ===== -->
+  <div id="pageLaunch" class="subpage hidden">
+    <div class="page-head">
+      <button class="back" id="launchBack">← 返回</button>
+      <h2>启动过程</h2>
+      <span class="hint" id="launchModeHint"></span>
+    </div>
+    <div id="launchWarn" class="launch-warn hidden">
+      <div class="lw-title">⚠ 即将短暂黑屏</div>
+      <div class="lw-body" id="launchWarnBody">达芬奇启动时物理屏会短暂黑屏，这是正常现象，请勿关机。</div>
+      <div class="lw-count" id="launchWarnCount"></div>
+      <div class="lw-note">此窗口已展开，黑屏时可看这里了解进度。请勿重复点击启动按钮。</div>
+    </div>
+    <div id="launchMeta" class="tl-meta"></div>
+    <div id="launchTimeline" class="tl"></div>
+  </div>
+
+  <!-- ===== 关于页 ===== -->
+  <div id="pageAbout" class="subpage hidden">
+    <div class="page-head">
+      <button class="back" id="aboutBack">← 返回</button>
+      <h2>关于</h2>
+    </div>
+    <div class="about-grid">
+      <div class="about-card">
+        <h3><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg> 关于软件</h3>
+        <p>解决双显卡机器上达芬奇的「假 FULL」问题——让渲染真正跑在 headless NVIDIA 算卡上，而不是被误报显存不足。启动时临时用虚拟屏把 GL context 落到算卡，等主界面就绪后恢复物理屏，播完自动清屏。</p>
+        <p class="ver">版本 v1.0 · 底层脚本 + GUI 外壳 · 不常驻、零后台</p>
+        <div class="tags"><span>双显卡专用</span><span>MTT / Zako 双驱动</span><span>零 Python 依赖</span><span>全自动零输入</span><span>Sunshine 兼容</span></div>
+        <div style="margin-top:10px;font-size:11.5px;line-height:1.9">
+          <div style="font-weight:600;margin-bottom:4px">文档（点开在线版，本地副本用右侧按钮）</div>
+          <div><a href="https://github.com/difaandailisi/new-net8-davinci-nvidia-compute-toolbox/blob/main/README-new.md" target="_blank" rel="noopener">用户手册 README</a> <button class="link-btn" data-act="doc.readme" title="打开本地副本">本地</button></div>
+          <div><a href="https://github.com/difaandailisi/new-net8-davinci-nvidia-compute-toolbox/blob/main/CLI_COMMAND_GUIDE-new.md" target="_blank" rel="noopener">CLI 命令手册</a> <button class="link-btn" data-act="doc.cli" title="打开本地副本">本地</button></div>
+          <div><a href="https://github.com/difaandailisi/new-net8-davinci-nvidia-compute-toolbox/blob/main/CODEBUDDY.md" target="_blank" rel="noopener">AI 维护手册</a> <button class="link-btn" data-act="doc.spec" title="打开本地副本">本地</button></div>
+        </div>
+      </div>
+      <div class="about-card">
+        <h3><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg> 关于作者</h3>
+        <a class="author" href="https://space.bilibili.com/629073869?spm_id_from=333.1007.0.0" target="_blank" rel="noopener">
+          <div class="avatar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="15" rx="3"/><path d="M8 2l3 3M16 2l-3 3M8 12h.01M16 12h.01"/></svg></div>
+          <div><div class="an">水芙的达芬奇</div><div class="ap">哔哩哔哩 · 点击访问主页</div></div>
+          <div class="go">↗</div>
+        </a>
+        <a class="author" href="https://github.com/difaandailisi/new-net8-davinci-nvidia-compute-toolbox" target="_blank" rel="noopener">
+          <div class="avatar"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 00-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.9 1.53 2.36 1.09 2.94.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.6 9.6 0 015 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0012 2z"/></svg></div>
+          <div><div class="an">new-net8-davinci-nvidia-compute-toolbox</div><div class="ap">GitHub · 开源仓库 / 更新地址</div></div>
+          <div class="go">↗</div>
+        </a>
+        <div style="margin-top:10px;font-size:11.5px;line-height:1.9">
+          <div style="font-weight:600;margin-bottom:4px">致谢 · 上游项目（点开 GitHub）</div>
+          <div><a href="https://github.com/qiin2333/Sunshine-Foundation" target="_blank" rel="noopener">改版 Sunshine · Foundation</a></div>
+          <div><a href="https://github.com/qiin2333/zako-vdd" target="_blank" rel="noopener">Zako VDD</a></div>
+          <div><a href="https://github.com/LizardByte/Sunshine" target="_blank" rel="noopener">官方 Sunshine</a></div>
+          <div><a href="https://github.com/VirtualDrivers/Virtual-Display-Driver" target="_blank" rel="noopener">MTT VDD · Virtual Display Driver</a></div>
+        </div>
+        <button class="outline-btn" id="feedbackBtn" style="margin-top:6px">反馈 / 提 Issue <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 17L17 7M8 7h9v9"/></svg></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 全局实时日志：所有页面常驻在最底部，可滚动/复制/清空 ===== -->
+  <div class="log-dock">
+    <div class="log-bar">
+      <span class="lb">实时日志</span>
+      <button id="followBtn" title="新日志自动滚到底部">跟随：开</button>
+      <button id="copyBtn" title="复制全部日志到剪贴板">复制日志</button>
+      <button id="clearBtn" title="清空显示（不影响脚本）">清空</button>
+      <button id="logFileBtn" title="打开落盘的执行日志（wbh_gui_current.log）">日志文件</button>
+    </div>
+    <div class="log" id="log">
+      <div class="l"><span class="t">[05:18:01]</span><span class="m">工具箱就绪，等待操作</span></div>
+      <div class="l"><span class="t">[05:18:01]</span><span class="m ok">环境检测完成：双显卡 OK</span></div>
+      <div class="l"><span class="t">[05:18:01]</span><span class="m hl">Python 3.13.17 已就绪（可选，仅作参考）</span></div>
+    </div>
+  </div>
+
+  <footer class="statusbar">
+    <div class="item"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>Alt</kbd><kbd>Q</kbd><span>紧急恢复</span></div>
+    <div class="item"><i class="dot off"></i><span>守卫 0 · 看门狗 0</span></div>
+    <div class="spacer"></div>
+    <button class="link-btn" id="aboutLink">关于</button>
+    <button class="link-btn" id="feedbackLink">反馈</button>
+  </footer>
+</div>
+
+<script>
+(function(){
+  var allPages=['pageMain','pageTools','pageAbout','pageDetect','pageLaunch'].map(function(id){return document.getElementById(id);});
+  var main=document.getElementById('pageMain'),tools=document.getElementById('pageTools'),about=document.getElementById('pageAbout');
+  var log=document.getElementById('log');
+  function show(page){
+    var target=(typeof page==='string')?document.getElementById(page):page;
+    if(!target){logLine('页面切换失败：目标不存在','err');return;}
+    allPages.forEach(function(p){if(p)p.classList.add('hidden');});
+    target.classList.remove('hidden');
+    // 回到主界面时刷新滚动位置，避免隐藏页残留的 scrollTop 让内容看着"卡住/空白"
+    window.scrollTo(0,0);
+    if(target===main&&window.__logFollow!==false)log.scrollTop=log.scrollHeight;
+  }
+  function now(){var d=new Date();return '['+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')+':'+String(d.getSeconds()).padStart(2,'0')+']'}
+  function logLine(msg,cls){
+    var l=document.createElement('div');l.className='l';
+    var t=document.createElement('span');t.className='t';t.textContent=now();
+    var m=document.createElement('span');m.className='m'+(cls?' '+cls:'');m.textContent=msg;
+    l.appendChild(t);l.appendChild(m);log.appendChild(l);
+    while(log.children.length>500)log.removeChild(log.firstChild);
+    if(window.__logFollow!==false)log.scrollTop=log.scrollHeight;
+  }
+  // 桥接：JS 只发纯字符串给 C#；C# 回填 __catalog 后渲染按钮
+  function post(text){
+    if(window.chrome&&window.chrome.webview){ window.chrome.webview.postMessage(text); return true; }
+    logLine('桥接不可用：chrome.webview 未注入','err'); return false;
+  }
+  var __launchBusy=false;   // 启动流程进行中：拒绝重复点击，避免多次切屏/多开达芬奇
+  var __warnTimer=null;
+  function beginLaunchNotice(id){
+    var warn=document.getElementById('launchWarn');if(!warn)return;
+    var tl=document.getElementById('launchTimeline'),meta=document.getElementById('launchMeta');
+    tl.innerHTML='';meta.innerHTML='';
+    document.getElementById('launchWarnBody').textContent=
+      '即将启动达芬奇：物理屏会短暂黑屏（通常几秒到几十秒），这是正常现象，请勿关机或重复点击。';
+    warn.classList.remove('hidden');
+    show('pageLaunch');   // 黑屏前先展开进度页，黑屏时可看这里
+    var n=5,cnt=document.getElementById('launchWarnCount');
+    cnt.textContent='倒计时 '+n+' 秒后开始…';
+    if(__warnTimer)clearInterval(__warnTimer);
+    __warnTimer=setInterval(function(){
+      n--;
+      if(n>0){cnt.textContent='倒计时 '+n+' 秒后开始…';}
+      else{clearInterval(__warnTimer);__warnTimer=null;cnt.textContent='正在启动，请稍候…';}
+    },1000);
+  }
+  function send(id){
+    // 会黑屏的启动动作：launch.*（除 preview）+ 无头大标签里可执行的 zako/mtt/generic
+    var isLaunch = id.indexOf('launch.')===0 && id!=='launch.preview';
+    var isHeadlessRun = id==='headless.zako' || id==='headless.mtt' || id==='headless.generic';
+    if(__launchBusy && (isLaunch||isHeadlessRun)){
+      logLine('启动流程进行中，已忽略重复点击（请勿连点）','warn');return;
+    }
+    if(isLaunch||isHeadlessRun){
+      __launchBusy=true;
+      beginLaunchNotice(id);
+    }
+    var ok=post('act:'+id);
+    if(ok){ var b=document.querySelector('[data-act="'+id+'"]'); logLine('→ 已触发：'+(b?(b.textContent.trim().slice(0,20)):id)); }
+    else { __launchBusy=false; if(__warnTimer){clearInterval(__warnTimer);__warnTimer=null;} }
+  }
+
+  // 从 C# 注入的 ActionCatalog 渲染按钮（清单唯一来源，HTML 不存第二份）
+  var __buttonsRendered=false;
+  function renderButtons(){
+    if(__buttonsRendered)return;   // 防重：重复注入不能让按钮累积（曾导致返回时界面卡死）
+    var cat=window.__catalog;
+    if(!cat||!cat.items){ logLine('等待 Core 动作清单注入…','warn'); return; }
+    __buttonsRendered=true;
+    var items=cat.items, groups=cat.groups||[];
+    var launch=items.filter(function(i){return i.group==='launch';});
+    var heroBox=document.getElementById('launchButtons'),quickBox=document.getElementById('launchQuick'),extraBox=document.getElementById('launchExtra');
+    heroBox.innerHTML='';quickBox.innerHTML='';extraBox.innerHTML='';   // 先清空，杜绝重复追加
+    // 第一项（全自动）做主按钮，其余前三个进常用区；向导独占快捷链接下方一行，其余进快捷链接
+    launch.forEach(function(it,idx){
+      if(idx===0){
+        var b=document.createElement('button');b.className='hero primary';b.setAttribute('data-act',it.id);
+        b.innerHTML='<div class="ic">▶</div><div class="body"><div class="name">'+it.label+' <span class="badge">'+(it.badge||'推荐')+'</span></div><div class="desc">'+it.desc+'</div></div><div class="arrow">→</div>';
+        heroBox.appendChild(b);
+      } else if(idx<=3){
+        var b2=document.createElement('button');b2.className='hero';b2.setAttribute('data-act',it.id);
+        b2.innerHTML='<div class="ic">•</div><div class="body"><div class="name">'+it.label+'</div><div class="desc">'+it.desc+'</div></div><div class="arrow">→</div>';
+        heroBox.appendChild(b2);
+      } else if(it.id==='launch.wizard'){
+        // 启动前检查：独占快捷链接下方一行，不再和无头串流挤在一起（避免误导）
+        var e=document.createElement('button');e.className='extra-btn';e.setAttribute('data-act',it.id);
+        e.innerHTML='<span>'+it.label+'</span><span class="x-note">仅多显示检查信息 · 等同全自动</span>';
+        extraBox.appendChild(e);
+      } else {
+        var q=document.createElement('button');q.setAttribute('data-act',it.id);q.textContent=it.label;
+        quickBox.appendChild(q);
+      }
+    });
+    // 工具页按 group 渲染（不含 system 组，退出在关于页/底栏）
+    var box=document.getElementById('toolGroups');
+    box.innerHTML='';   // 先清空，杜绝重复追加导致返回卡死
+    groups.filter(function(g){return g.id!=='system';}).forEach(function(g){
+      var gi=items.filter(function(i){return i.group===g.id;});
+      if(!gi.length)return;
+      var div=document.createElement('div');div.className='group';
+      var lab=document.createElement('div');lab.className='section-label';lab.textContent=g.label;div.appendChild(lab);
+      var grid=document.createElement('div');grid.className='tool-grid';
+      gi.forEach(function(it){
+        var b=document.createElement('button');b.className='tool';b.setAttribute('data-act',it.id);
+        var tag=it.needConfirm?'<span class="mini-tag cf">需确认</span>':(it.badge?'<span class="mini-tag ro">'+it.badge+'</span>':'');
+        b.innerHTML='<div class="ic">•</div><div class="b"><div class="n">'+it.label+' '+tag+'</div><div class="d">'+it.desc+'</div></div>';
+        grid.appendChild(b);
+      });
+      div.appendChild(grid);box.appendChild(div);
+    });
+    document.getElementById('moreCnt').textContent=(items.length-1)+' 项 ▾';
+    logLine('动作清单已载入：'+items.length+' 项（来自 Core，GUI 与 CLI 同一份）','ok');
+  }
+  // ===== 检测中心页：一次取数，四标签共享，切标签只在 JS 侧做 =====
+  var detectData=null;
+  function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+  function kv(k,v,cls){return '<div class="kv"><span class="k">'+esc(k)+'</span><span class="v '+(cls||'')+'">'+esc(v)+'</span></div>';}
+  // 绑卡状态人话：friendlyname 含算卡名=已绑，default/空=未绑。判据只读配置，不碰 Core。
+  function bindText(cfg,o){
+    if(!cfg) return ['未找到配置',''];
+    var fn=cfg.friendly_name||'';
+    var gpus=(o.compute_gpu||[]).filter(function(g){return g.is_compute;});
+    var hit=gpus.filter(function(g){return fn&&g.name&&fn.indexOf(g.name)>=0;});
+    if(hit.length) return ['已绑算卡 · '+hit[0].name,'ok'];
+    if(!fn||fn==='default') return ['default · 未绑算卡（留给 Sunshine）',''];
+    return [fn+' · 未识别为算卡','warn'];
+  }
+  function dotCls(ok){return ok?'ok':'err';}
+
+  function renderOverview(o){
+    var t=o.topology||{}, missing=o.missing||[];
+    var ok=t.ready&&missing.length===0;
+    var banner='<div class="verdict-banner'+(ok?'':' bad')+'">'+
+      '<div class="vh"><i class="dot '+(ok?'ok':'err')+'"></i>硬件结构 '+(ok?'OK':'不满足')+' · '+(o.verdict||'-')+'</div>'+
+      '<div class="vl">'+esc(o.verdict_text||'')+'</div>';
+    (t.reasons||[]).forEach(function(rs){
+      var bad=/必须|未|失败|不支持|缺/.test(rs);
+      banner+='<div class="li"><i class="dot '+(bad?'err':'ok')+'"></i><span>'+esc(rs)+'</span></div>';
+    });
+    missing.forEach(function(m){banner+='<div class="li"><i class="dot err"></i><span>缺少：'+esc(m)+'</span></div>';});
+    banner+='</div>';
+
+    var phys=(o.display_gpus||[]).map(function(d){
+      return d.name+(d.driver_version?(' · 驱动 '+d.driver_version):'');
+    }).join(' / ')||'未检测到';
+    var comp=(o.compute_gpu||[]).filter(function(g){return g.is_compute;});
+    var compName=comp.map(function(g){return g.name;}).join(' / ')||'未检测到';
+    var physRes=o.phys_res?((o.phys_res.width)+'×'+(o.phys_res.height)+' @ '+(o.phys_res.refresh)+'Hz'):'-';
+
+    var h='<div class="dgrid">';
+    h+='<div class="dcard"><h3>硬件结构</h3>'+
+       kv('物理显示卡',phys)+kv('物理屏分辨率',physRes)+
+       kv('NVIDIA 算卡',compName)+kv('双显卡结构',t.ready?'OK':'不满足',t.ready?'ok':'err')+
+       kv('管理员权限',o.is_admin?'已获取':'未获取',o.is_admin?'ok':'warn')+'</div>';
+
+    h+='<div class="dcard"><h3>算卡驱动</h3>';
+    if(comp.length===0){h+=kv('状态','未检测到算卡','err');}
+    comp.forEach(function(g){
+      var dm=(g.driver_mode||'未知');
+      var dmTxt=dm+(g.tcc_supported?' · 支持 TCC':'')+(g.vga_compatible?' · 有 VGA 口':' · 无 VGA 口');
+      h+=kv('型号',g.name)+kv('驱动版本',g.driver_version||'-')+
+         kv('驱动模式',dmTxt,dm==='WDDM'||dm==='TCC'?'ok':'warn')+
+         kv('设备状态',g.status||'-',g.enabled?'ok':'err')+
+         kv('型号来源',g.name_source||'-');
+    });
+    h+='</div></div>';
+
+    h+='<div class="dgrid" style="margin-top:14px">';
+    h+='<div class="dcard"><h3>虚拟显示设备</h3><div class="dlist">';
+    (o.virtual_devs||[]).forEach(function(v){
+      // 微软基础显示适配器不是本方案的 VDD，必须醒目标注，避免误认成 MTT/Zako。
+      // 2026-12-08 删荣耀死代码：核心从未产出 role='HonorVirtualDisplay'，
+      // 那段警告永不显示；用户拍板荣耀属屏幕共享/多屏协同，与本工具箱无关，不再处理。
+      var role=v.is_microsoft_basic?'微软基础显示（非本方案 VDD）':
+               v.role==='MTT'?'MTT VDD':v.role==='Zako'?'Zako（Sunshine）':
+               v.role==='ThirdParty'?'第三方虚拟屏':'未知';
+      var roleCls=v.is_microsoft_basic?'err':(v.role==='MTT'||v.role==='Zako'?'ok':'');
+      h+='<div class="ditem"><div class="dh"><i class="dot '+dotCls(v.enabled)+'"></i>'+
+         '<span class="nm">'+esc(role)+'</span><span class="tag '+roleCls+'">'+esc(role)+'</span>'+
+         '<span class="tag '+(v.enabled?'ok':'err')+'">'+(v.enabled?'已启用':'已禁用')+'</span></div>'+
+         '<div class="dm">'+esc(v.name)+' · 驱动 '+esc(v.driver_version||'-')+' · Problem '+esc(v.problem)+'</div>'+
+         (v.is_microsoft_basic?'<div class="dm">系统自带的微软基础显示，不是 MTT/Zako；不要拿它当算力卡虚拟屏。</div>':'')+
+         '</div>';
+    });
+    if(!(o.virtual_devs||[]).length)h+='<div class="dm">未检测到虚拟显示设备</div>';
+    h+='</div></div>';
+
+    var lic=o.license||{};
+    h+='<div class="dcard"><h3>检测项</h3>'+
+       kv('达芬奇安装',(o.resolve||[]).length?o.resolve[0]:'未找到',(o.resolve||[]).length?'ok':'err')+
+       kv('达芬奇授权',lic.edition?(lic.edition+(lic.studio_confirmed?' · Studio 实锤':(lic.level==='weak'?' · 弱判':' · 未确认'))):'未检测',
+          lic.studio_confirmed?'ok':(lic.edition==='Studio'?'warn':'err'))+
+       (lic.note?kv('授权依据',lic.note,lic.studio_confirmed?'':'warn'):'')+
+       (lic.multi_gpu_gate?kv('多显卡门禁',lic.multi_gpu_gate,'err'):'')+
+       kv('MTT 绑定',bindText(o.mtt_config,o)[0],bindText(o.mtt_config,o)[1])+
+       kv('Zako 绑定',bindText(o.zako_config,o)[0],bindText(o.zako_config,o)[1])+
+       kv('MTT 配置',o.mtt_config?(o.mtt_config.path+' · count='+o.mtt_config.count):'未找到')+
+       kv('Zako 配置',o.zako_config?(o.zako_config.path+' · count='+o.zako_config.count):'未找到')+
+       kv('Python（可选）',o.python?(o.python+' · 仅供参考'):'未找到',o.python?'ok':'')+
+       kv('安装组合',o.install_combo||'-')+
+       kv('缺什么',missing.length?missing.join(', '):'NONE',missing.length?'err':'ok')+
+       '</div></div>';
+    // 网易 UU 远程串流栈：安装 / 进程 / 驱动启用（只读，来自 DetectReport.remote_stacks）
+    (o.remote_stacks||[]).forEach(function(rs){
+      var procs=(rs.processes||[]);
+      h+='<div class="dcard"><h3>'+esc(rs.name||rs.kind)+'</h3>'+
+         kv('已安装',rs.installed?'是':'未检测到',rs.installed?'ok':'err')+
+         (rs.install_evidence?kv('安装证据',rs.install_evidence):'')+
+         kv('相关进程',procs.length?procs.join('、'):'未运行',procs.length?'ok':'off')+
+         kv('虚拟屏驱动',rs.driver_enabled?'已启用':(rs.driver_evidence?'已装但未启用':'未检测到'),rs.driver_enabled?'ok':'warn')+
+         (rs.driver_evidence?kv('驱动证据',rs.driver_evidence):'')+
+         (rs.note?kv('说明',rs.note):'')+
+         '</div>';
+    });
+    h+='<div class="stamp">检测时间：'+esc(o.generated_at||'')+'</div>';
+    return h;
+  }
+
+  // 主界面「环境状态」：Sunshine 运行 / 串流 / 已配对设备 / 实测黑屏耗时
+  window.__wbhShowEnv=function(payload){
+    try{
+      var e=(typeof payload==='string')?JSON.parse(payload):payload;
+      var box=document.getElementById('envBox');if(!box)return;
+      var paired=e.paired_clients||[];
+      var black=(e.black_seconds!=null&&e.black_seconds>0)?(e.black_seconds+' 秒'):'尚无实测';
+      var h='';
+      h+='<div class="srow"><span class="k">Sunshine</span><span class="v '+(e.running?'ok':'off')+'"><i class="dot '+(e.running?'ok':'off')+'"></i>'+(e.running?'运行中':'未运行')+'</span></div>';
+      h+='<div class="srow"><span class="k">串流会话</span><span class="v '+(e.streaming?'warn':'off')+'"><i class="dot '+(e.streaming?'warn':'off')+'"></i>'+(e.streaming?('使用中'+(e.streaming_client?' · '+esc(e.streaming_client):'')):'未串流')+'</span></div>';
+      h+='<div class="srow"><span class="k">已配对设备</span><span class="v txt">'+(paired.length?(paired.length+' 台 · '+esc(paired.join('、'))):'无')+'</span></div>';
+      h+='<div class="srow"><span class="k">实测黑屏耗时</span><span class="v txt">'+esc(black)+'</span></div>';
+      box.innerHTML=h;
+    }catch(err){logLine('环境状态渲染失败：'+err,'err');}
+  };
+
+  window.__wbhShowStatus=function(payload){
+    try{
+      var o=(typeof payload==='string')?JSON.parse(payload):payload;
+      updateStatusBox(o);
+    }catch(err){logLine('环境状态更新失败：'+err,'err');}
+  };
+
+  function updateStatusBox(o){
+    var box=document.getElementById('statusBox');if(!box)return;
+    var missing=o.missing||[], ok=(o.topology&&o.topology.ready)&&missing.length===0;
+    var mtt=o.mtt_config,zako=o.zako_config, vd=o.virtual_devs||[];
+    // 装机状态判据必须与 Core 一致：看设备节点，不是看配置文件残留。
+    // 之前用 mtt_config/zako_config 判"已装"，配置在但设备没装也显示已装 —— 假状态。
+    var hasMttDev=vd.some(function(v){return v.kind==='MTT';});
+    var hasZakoDev=vd.some(function(v){return v.kind==='Zako';});
+    var enMtt=vd.some(function(v){return v.kind==='MTT'&&v.enabled;});
+    var enZako=vd.some(function(v){return v.kind==='Zako'&&v.enabled;});
+    function row(k,text,cls){return '<div class="srow"><span class="k">'+esc(k)+'</span><span class="v '+cls+'"><i class="dot '+cls+'"></i>'+esc(text)+'</span></div>';}
+    function devRow(k,hasDev,enDev,cfg){
+      // 配置残留 ≠ 已装。只有设备节点存在才说"已装"；只有配置说明"仅剩配置"。
+      if(!hasDev) return row(k,cfg?'仅剩配置（设备未装）':'未安装','off');
+      if(!enDev) return row(k,'已装 · 已禁用（无需重装，启用即可）','warn');
+      return row(k,'已装 · 已启用'+(cfg&&cfg.count!==undefined?(' · count='+cfg.count):''),'ok');
+    }
+    var h='';
+    h+=row('环境检测',ok?'可用：'+(o.verdict||'-'):'不满足：'+(missing.join(',')||o.verdict||'-'),ok?'ok':'err');
+    h+=row('达芬奇安装',(o.resolve||[]).length?'已安装':'未找到',(o.resolve||[]).length?'ok':'err');
+    // 订阅激活：两级判据由 Core 给出（edition / studio_confirmed / note）
+    var lic=o.license||{};
+    var licText=lic.studio_confirmed?'Studio · 已实锤':(lic.edition==='Studio'?'Studio · 弱判':'免费版 / 未确认');
+    h+=row('达芬奇授权',licText,lic.studio_confirmed?'ok':(lic.edition==='Studio'?'warn':'err'));
+    h+=row('NVIDIA 算卡',(o.compute_gpu||[]).some(function(g){return g.is_compute;})?'已识别':'未识别',(o.compute_gpu||[]).some(function(g){return g.is_compute;})?'ok':'err');
+    h+=devRow('MTT VDD',hasMttDev,enMtt,mtt);
+    h+=devRow('Zako 驱动',hasZakoDev,enZako,zako);
+    // 虚拟屏来源：谁在真正出屏（count>0 的那块），一眼看清是 VDD 还是 Zako。
+    var mttOn=!!(mtt&&String(mtt.count)!=='0'&&String(mtt.count)!==''&&String(mtt.count)!=='undefined');
+    var zakoOn=!!(zako&&String(zako.count)!=='0'&&String(zako.count)!==''&&String(zako.count)!=='undefined');
+    var zakoBind=zakoOn?bindText(zako,o)[0]:'';
+    var mttBind=mttOn?bindText(mtt,o)[0]:'';
+    var src=mttOn&&zakoOn?('MTT VDD + Zako（两块都在出屏；MTT '+mttBind+' / Zako '+zakoBind+'）')
+      :mttOn?('MTT VDD（'+mttBind+'）')
+      :zakoOn?('Zako（Sunshine 串流，'+zakoBind+'）')
+      :'无虚拟屏在出屏（默认不出屏）';
+    h+=row('虚拟屏来源',src,(mttOn&&zakoOn)?'err':(mttOn||zakoOn?'warn':'ok'));
+    var bound=false;
+    if(zako&&zako.friendly_name&&zako.friendly_name!=='default'){
+      bound=(o.compute_gpu||[]).some(function(g){return g.is_compute&&zako.friendly_name.indexOf(g.name)>=0;});
+    }
+    var mttBound=false;
+    if(mtt&&mtt.friendly_name&&mtt.friendly_name!=='default'){
+      mttBound=(o.compute_gpu||[]).some(function(g){return g.is_compute&&mtt.friendly_name.indexOf(g.name)>=0;});
+    }
+    h+=row('MTT 绑定',hasMttDev?(mttBound?'已绑算卡':((mtt&&mtt.friendly_name||'default')+' · 未绑算卡')):'未安装',mttBound?'ok':'warn');
+    h+=row('Zako 绑定',hasZakoDev?(bound?'已绑算卡':((zako.friendly_name||'default')+' · 未绑算卡')):'未安装',bound?'ok':'warn');
+    h+=row('Python（可选）',o.python?'找到（仅供参考）':'未找到（运行不需要）',o.python?'ok':'');
+    box.innerHTML=h;
+  }
+
+  function switchTab(name){
+    document.querySelectorAll('#detectTabs .tab').forEach(function(t){t.classList.toggle('on',t.getAttribute('data-tab')===name);});
+    [['overview','paneOverview'],['zako','paneZako'],['diagnose','paneDiagnose'],['history','paneHistory']].forEach(function(p){
+      document.getElementById(p[1]).classList.toggle('on',p[0]===name);
+    });
+  }
+
+  window.__wbhShowDetect=function(payload){
+    try{
+      detectData=(typeof payload==='string')?JSON.parse(payload):payload;
+      document.getElementById('paneOverview').innerHTML=renderOverview(detectData.overview||{});
+      document.getElementById('paneZako').innerHTML='<div class="raw">'+esc(detectData.zako||'（无数据）')+'</div>';
+      document.getElementById('paneDiagnose').innerHTML='<div class="raw">'+esc(detectData.diagnose||'（无数据）')+'</div>';
+      renderHistory(detectData.history||[]);
+      updateStatusBox(detectData.overview||{});
+      switchTab(detectData.active_tab||'overview');
+      show('pageDetect');
+      logLine('检测中心已更新（一次取数，四标签共享）','ok');
+    }catch(e){logLine('检测中心渲染失败：'+e,'err');}
+  };
+
+  function renderHistory(rows){
+    var h='<div class="dcard" style="padding:0;overflow:hidden">';
+    if(!rows.length){h+='<div class="dm" style="padding:16px">暂无启动记录</div>';}
+    else{
+      h+='<table class="hist"><thead><tr><th>记录</th></tr></thead><tbody>';
+      rows.forEach(function(r){h+='<tr><td>'+esc(r)+'</td></tr>';});
+      h+='</tbody></table>';
+    }
+    h+='</div>';
+    document.getElementById('paneHistory').innerHTML=h;
+  }
+
+  // ===== 启动过程页：6 模式共用时间线 =====
+  window.__wbhShowLaunch=function(payload){
+    try{
+      __launchBusy=false;
+      if(__warnTimer){clearInterval(__warnTimer);__warnTimer=null;}
+      var warn=document.getElementById('launchWarn');if(warn)warn.classList.add('hidden');
+      var d=(typeof payload==='string')?JSON.parse(payload):payload;
+      var modes={Auto:'全自动',Normal:'普通',AutoClean:'省心',Preview:'黑屏预览',Headless:'无头串流',Wizard:'向导'};
+      document.getElementById('launchModeHint').textContent='模式：'+(modes[d.mode]||d.mode||'-')+' · '+(d.success?'成功':(d.verdict||'结束'));
+      var meta=document.getElementById('launchMeta');
+      meta.innerHTML=''+
+        '<div><div class="k">结果</div><div class="v" style="color:'+(d.success?'var(--ok)':'var(--warn)')+'">'+esc(d.verdict||'-')+'</div></div>'+
+        '<div><div class="k">黑屏耗时</div><div class="v">'+(d.black_seconds!=null?d.black_seconds+'s':'-')+'</div></div>'+
+        '<div><div class="k">主界面就绪</div><div class="v">'+(d.manager_seconds!=null?d.manager_seconds+'s':'-')+'</div></div>'+
+        '<div><div class="k">GL 落卡</div><div class="v" style="font-size:12px">'+esc(d.gl_device||'-')+'</div></div>'+
+        '<div><div class="k">虚拟屏路线</div><div class="v" style="font-size:12px">'+esc(d.vdd_target||'-')+'</div></div>';
+
+      var tl=document.getElementById('launchTimeline');
+      tl.innerHTML='';
+      (d.steps||[]).forEach(function(s,i){
+        var div=document.createElement('div');div.className='tl-step '+(i<(d.steps.length-1)||d.success?'done':'');
+        var head=document.createElement('div');head.className='th';head.textContent=s;
+        var sub=document.createElement('div');sub.className='td';
+        sub.textContent=(i===0?'开始':(i===(d.steps.length-1)?'结束（'+esc(d.message||d.verdict||'')+'）':''));
+        div.appendChild(head);div.appendChild(sub);tl.appendChild(div);
+      });
+      if(!(d.steps||[]).length){tl.innerHTML='<div class="dm">本次无步骤记录：'+esc(d.message||'')+'</div>';}
+      show('pageLaunch');
+      // 步骤已在启动时逐行实时推到日志区，这里不再重复汇总刷一行；
+      // 只记一句简短收尾，让用户知道流程真的结束了（时间线上半部分已完整）。
+      logLine('✓ 启动流程结束（'+(d.success?'成功':(d.verdict||'结束'))+'） · 详见上方时间线','ok');
+    }catch(e){logLine('启动过程渲染失败：'+e,'err');}
+  };
+
+  // 检测页交互
+  document.getElementById('detectTabs').addEventListener('click',function(e){
+    var t=e.target.closest?e.target.closest('.tab'):null;
+    if(t)switchTab(t.getAttribute('data-tab'));
+  });
+  document.getElementById('detectBack').onclick=function(){show('pageMain');};
+  document.getElementById('detectRefresh').onclick=function(){send('detect.status');};
+  document.getElementById('detectCopy').onclick=function(){
+    var txt=detectData?('=== 检测中心 ===\n'+JSON.stringify(detectData,null,2)):'（无检测数据）';
+    copyText(txt,this);
+  };
+  document.getElementById('launchBack').onclick=function(){show('pageMain');};
+  document.getElementById('openDetect').onclick=function(){send('detect.status');};
+  function copyText(text,btn){
+    var ta=document.createElement('textarea');ta.value=text;ta.style.position='fixed';ta.style.opacity='0';
+    document.body.appendChild(ta);ta.select();
+    try{document.execCommand('copy');btn.textContent='已复制 ✓';}
+    catch(e){btn.textContent='复制失败';}
+    var old=btn.textContent;setTimeout(function(){btn.textContent=old.indexOf('复制')>=0?'复制结果':old;},1500);
+    document.body.removeChild(ta);
+  }
+
+  // 启动进度实时行：LaunchCore 每写一行 L() 就推到这里（不再等流程结束一次性灌入）。
+  // 关键节点加图标+颜色，让用户在黑屏那 90 秒里也能看到进度、知道卡在哪一步。
+  // 判据全在 Core（文案由 Core 给出），这里只做呈现层标记。
+  window.__wbhLiveLine=function(line){
+    if(typeof line!=='string')line=String(line);
+    // Core 的 L() 已带 [HH:mm:ss]，前端 logLine 也会加时间 → 剥掉避免双重时间戳。
+    line=line.replace(/^\[\d{2}:\d{2}:\d{2}\]\s*/,'');
+    var cls='', icon='';
+    // GL 回落人话优先判定：落对算卡=绿，没落/落错亮机卡=红（结论行也按此分色）
+    if(/没有回落到计算卡|回落错误|回落到亮机卡/.test(line)){
+      cls='err'; icon='● ';
+    }else if(/OpenGL 回落到计算卡/.test(line)){
+      cls='ok'; icon='✓ ';
+    }else if(/VERDICT=|=== RESULT ===|FULL_ERROR|失败|错误|异常|警告|⚠|没准备好|停止启动|rejected/i.test(line)){
+      cls='err'; icon='● ';
+    }else if(/INIT_COMPLETE|GL_READY|INTEROP = initialized|PROJECT_MANAGER_READY|已就绪|启动完成|成功/i.test(line)){
+      cls='ok'; icon='✓ ';
+    }else if(/starting Resolve|黑屏倒计时|DisplaySwitch|GL_LANDED_ON|虚拟屏绑卡|授权复检|无头串流|关闭旧的 Resolve|=== /i.test(line)){
+      cls='hl'; icon='▸ ';
+    }
+    logLine(icon+line,cls);
+  };
+  // C# 回传执行结果：严谨显示，不再写"原型演示"假话
+  window.__wbhAppend=function(payload){
+    try{
+      var o=(typeof payload==='string')?JSON.parse(payload):payload;
+      // 步骤行按内容分级：失败/警告用红色，成功用绿色，其余普通。
+      // 这是纯呈现层判断，判据仍在 Core（Ok / Message 由 Core 给出）。
+      var bad=/失败|没有检测到|未检测到|停止启动|未就绪|未成功|错误|异常|缺|无法|不是有效|拒绝|取消|未完成/;
+      var good=/成功|完成|已就绪|已清理|已恢复|已绑定|已放置|已就绪|OK/;
+      (o.lines||[]).forEach(function(l){
+        var cls=bad.test(l)?'err':(good.test(l)?'ok':'');
+        logLine(l,cls);
+      });
+      var done=(o.ok===true);
+      var msg=(o.message||'').trim() || (done?'操作完成（无详细说明）':'操作未完成（无详细说明，请查执行日志）');
+      // 二次确认提示是引导，不是错误 → 黄色；真正的失败 → 红色
+      var confirm=/第 1 次点击|需确认/.test(msg);
+      // 关键：第一次点击只是"请求确认"，C# 并未执行（pending 状态）。
+      // 必须在这里解锁 __launchBusy 和倒计时，否则第二次确认点击会被 send() 当成连点挡掉 → 永远无法执行。
+      if(confirm){
+        __launchBusy=false;
+        if(__warnTimer){clearInterval(__warnTimer);__warnTimer=null;}
+        var warnEl=document.getElementById('launchWarn');if(warnEl)warnEl.classList.add('hidden');
+      }
+      var cls=done?'ok':(confirm?'warn':'err');
+      logLine((done?'✓ 已执行：':(confirm?'! ':'✗ 失败：'))+msg,cls);
+      if(o.detail) logLine(o.detail,'hl');
+      if(o.exitRequested) post('exit');
+    }catch(e){ logLine('结果解析失败：'+e,'err'); }
+  };
+  window.__wbhReady=function(){ post('ready'); };
+  // 日志工具：跟随 / 复制 / 清空
+  window.__logFollow=true;
+  var followBtn=document.getElementById('followBtn');
+  followBtn.onclick=function(){
+    window.__logFollow=!window.__logFollow;
+    followBtn.textContent='跟随：'+(window.__logFollow?'开':'关');
+    if(window.__logFollow)log.scrollTop=log.scrollHeight;
+  };
+  document.getElementById('clearBtn').onclick=function(){log.innerHTML='';};
+  document.getElementById('logFileBtn').onclick=function(){post('openlog');};
+  document.getElementById('copyBtn').onclick=function(){
+    var text=Array.prototype.map.call(log.children,function(c){return c.textContent;}).join('\n');
+    var ta=document.createElement('textarea');ta.value=text;ta.style.position='fixed';ta.style.opacity='0';
+    document.body.appendChild(ta);ta.select();
+    try{document.execCommand('copy');copyBtn.textContent='已复制 ✓';setTimeout(function(){copyBtn.textContent='复制日志';},1500);}
+    catch(e){copyBtn.textContent='复制失败';setTimeout(function(){copyBtn.textContent='复制日志';},1500);}
+    document.body.removeChild(ta);
+  };
+  document.getElementById('moreBtn').onclick=function(){show(tools)};
+  document.getElementById('toolsBack').onclick=function(){show(main)};
+  document.getElementById('aboutLink').onclick=function(){show(about)};
+  document.getElementById('aboutBack').onclick=function(){show(main)};
+  document.getElementById('feedbackLink').onclick=function(){show(about)};
+  document.getElementById('feedbackBtn').onclick=function(){window.open('https://github.com/difaandailisi/new-net8-davinci-nvidia-compute-toolbox/issues','_blank')};
+  // 事件委托：按钮是动态生成的，用委托统一处理
+  document.addEventListener('click',function(e){
+    var b=e.target.closest?e.target.closest('[data-act]'):null;
+    if(b){ send(b.getAttribute('data-act')); }
+  });
+  // 页面就绪后通知 C# 注入清单（C# 收到 'ready' 才注入 __catalog 并调 renderButtons）
+  // 多重兜底：DOMContentLoaded / load / 定时轮询，确保即使某一事件丢失也能发出 ready
+  function readyOnce(){ if(window.__readySent)return; window.__readySent=true; window.__wbhReady(); }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',readyOnce);
+  else readyOnce();
+  window.addEventListener('load',readyOnce);
+  setTimeout(readyOnce,600);
+  window.__wbhRender=renderButtons;
+})();
+</script>
+</body>
+</html>

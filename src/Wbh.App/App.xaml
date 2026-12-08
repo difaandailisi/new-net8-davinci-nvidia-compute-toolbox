@@ -1,0 +1,9 @@
+﻿<Application x:Class="Wbh.App.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:Wbh.App">
+    <!-- 不设 StartupUri：入口在 App.OnStartup 里分流（无参 GUI / 带参 CLI） -->
+    <Application.Resources>
+
+    </Application.Resources>
+</Application>

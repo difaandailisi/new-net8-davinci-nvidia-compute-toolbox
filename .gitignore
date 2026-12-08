@@ -1,0 +1,66 @@
+# ============================================================
+# 达芬奇计算卡工具箱 — Git 忽略规则
+# 原则：源码/配置/GUI 本体/驱动素材进仓库；编译产物、运行缓存、日志、个人配置不进。
+# ============================================================
+
+# ---- .NET 编译产物（可重新生成）----
+bin/
+obj/
+[Dd]ebug/
+[Rr]elease/
+*.pdb
+*.cache
+*.tlog
+*.ilk
+*.exp
+*.lib
+*.aps
+
+# ---- 运行时生成物（绝对不能进仓库）----
+# WebView2 用户数据缓存，首次运行生成，可达十几 MB
+wbh.exe.WebView2/
+EBWebView/
+*.WebView2/
+
+# ---- 日志与取证输出 ----
+logs/
+*.log
+!vdd/*.log
+*.jsonl
+*.events.txt
+preflight-report.txt
+help-capture.txt
+
+# ---- IDE / 编辑器缓存 ----
+.vs/
+.vscode/
+.idea/
+*.suo
+*.user
+*.sln.docstates
+*.userosscache
+
+# ---- 系统与个人文件 ----
+Thumbs.db
+desktop.ini
+.DS_Store
+*.pfx
+*.snk
+*.key
+*.pem
+*token*
+*secret*
+
+# ---- 下载物 / SDK / 压缩包（源码和驱动素材除外）----
+*.zip
+!toolbox/vdd/zako/*.zip
+!toolbox/vdd/*.zip
+*.7z
+*.rar
+*.tar.gz
+*.msi
+sdk/
+tools/sdk/
+
+# ---- 归档目录（本仓库外，双保险）----
+Wbh_开发归档_待复核/
