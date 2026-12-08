@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" width="1200" height="720">
+  <rect width="1200" height="720" fill="#f7f9fc"/>
+  <text x="60" y="70" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="34" font-weight="700" fill="#16233b">图2 · UU 与我们：启动那一刻分道扬镳</text>
+  <text x="60" y="110" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="20" fill="#5b6b85">决定 GL context 落点的，是启动瞬间在线的显示器挂在哪块卡上</text>
+
+  <line x1="600" y1="150" x2="600" y2="620" stroke="#d6deea" stroke-width="3" stroke-dasharray="8 8"/>
+
+  <rect x="60" y="150" width="500" height="470" rx="20" fill="#fff8f8" stroke="#e0a0a0" stroke-width="2"/>
+  <rect x="60" y="150" width="500" height="60" rx="20" fill="#a63a3a"/>
+  <text x="310" y="190" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="26" font-weight="700" fill="#ffffff">UU：让整块卡"消失"</text>
+
+  <rect x="95" y="240" width="430" height="60" rx="12" fill="#ffffff" stroke="#e0a0a0" stroke-width="2"/>
+  <text x="310" y="278" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="21" fill="#16233b">禁用 RX580 驱动</text>
+  <text x="310" y="322" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="26" fill="#a63a3a">↓</text>
+
+  <rect x="95" y="340" width="430" height="60" rx="12" fill="#ffffff" stroke="#e0a0a0" stroke-width="2"/>
+  <text x="310" y="378" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="21" fill="#16233b">物理卡退出系统，物理屏靠远程合成</text>
+  <text x="310" y="422" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="26" fill="#a63a3a">↓</text>
+
+  <rect x="95" y="440" width="430" height="60" rx="12" fill="#ffffff" stroke="#e0a0a0" stroke-width="2"/>
+  <text x="310" y="478" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="21" fill="#16233b">屏幕模式一抖 → context 与窗口失配</text>
+  <text x="310" y="522" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="26" fill="#a63a3a">↓</text>
+
+  <rect x="95" y="540" width="430" height="60" rx="12" fill="#ffe9e9" stroke="#a63a3a" stroke-width="2"/>
+  <text x="310" y="578" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="22" font-weight="700" fill="#a63a3a">黑屏：失败录屏抖了 11 次</text>
+
+  <rect x="640" y="150" width="500" height="470" rx="20" fill="#f2f9f5" stroke="#8fc4a6" stroke-width="2"/>
+  <rect x="640" y="150" width="500" height="60" rx="20" fill="#237a4b"/>
+  <text x="890" y="190" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="26" font-weight="700" fill="#ffffff">我们：让屏"暂时离线"</text>
+
+  <rect x="675" y="240" width="430" height="60" rx="12" fill="#ffffff" stroke="#8fc4a6" stroke-width="2"/>
+  <text x="890" y="278" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="21" fill="#16233b">DisplaySwitch /external</text>
+  <text x="890" y="322" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="26" fill="#237a4b">↓</text>
+
+  <rect x="675" y="340" width="430" height="60" rx="12" fill="#ffffff" stroke="#8fc4a6" stroke-width="2"/>
+  <text x="890" y="378" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="21" fill="#16233b">物理屏离线，RX580 驱动仍启用</text>
+  <text x="890" y="422" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="26" fill="#237a4b">↓</text>
+
+  <rect x="675" y="440" width="430" height="60" rx="12" fill="#ffffff" stroke="#8fc4a6" stroke-width="2"/>
+  <text x="890" y="478" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="21" fill="#16233b">启动时只剩 VDD → GL 钉在 V100</text>
+  <text x="890" y="522" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="26" fill="#237a4b">↓</text>
+
+  <rect x="675" y="540" width="430" height="60" rx="12" fill="#e6f5ec" stroke="#237a4b" stroke-width="2"/>
+  <text x="890" y="578" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="22" font-weight="700" fill="#237a4b">/extend 恢复物理屏 → 稳播</text>
+
+  <text x="600" y="665" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="22" font-weight="700" fill="#16233b">一句话：UU 让卡消失，我们让屏离线</text>
+  <text x="600" y="695" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="17" fill="#5b6b85">两者的 context 都在启动那一秒一次性建成 —— 搬窗口、重启记位置都已证伪</text>
+</svg>
