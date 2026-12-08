@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 760" width="1200" height="760">
+  <rect width="1200" height="760" fill="#f7f9fc"/>
+  <text x="60" y="70" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="34" font-weight="700" fill="#16233b">图4 · 四条失败路，与最终成功</text>
+  <text x="60" y="110" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="20" fill="#5b6b85">每一条都指向同一条铁律：成败分界线在启动那一秒，不在播放时</text>
+
+  <g font-family="Microsoft YaHei, PingFang SC, sans-serif">
+    <rect x="60" y="150" width="1080" height="98" rx="14" fill="#ffffff" stroke="#e0a0a0" stroke-width="2"/>
+    <circle cx="105" cy="199" r="28" fill="#a63a3a"/>
+    <text x="105" y="208" text-anchor="middle" font-size="24" font-weight="700" fill="#ffffff">1</text>
+    <text x="155" y="190" font-size="23" font-weight="700" fill="#16233b">禁用 RX580</text>
+    <text x="155" y="224" font-size="18" fill="#5b6b85">能播，但物理屏黑 —— 不能用</text>
+    <text x="1100" y="210" text-anchor="end" font-size="26" font-weight="700" fill="#a63a3a">×</text>
+
+    <rect x="60" y="262" width="1080" height="98" rx="14" fill="#ffffff" stroke="#e0a0a0" stroke-width="2"/>
+    <circle cx="105" cy="311" r="28" fill="#a63a3a"/>
+    <text x="105" y="320" text-anchor="middle" font-size="24" font-weight="700" fill="#ffffff">2</text>
+    <text x="155" y="302" font-size="23" font-weight="700" fill="#16233b">搬窗口到 VDD</text>
+    <text x="155" y="336" font-size="18" fill="#5b6b85">启动瞬间两屏都在线，GL 仍落 RX580；运行中搬不改 context</text>
+    <text x="1100" y="322" text-anchor="end" font-size="26" font-weight="700" fill="#a63a3a">×</text>
+
+    <rect x="60" y="374" width="1080" height="98" rx="14" fill="#ffffff" stroke="#e0a0a0" stroke-width="2"/>
+    <circle cx="105" cy="423" r="28" fill="#a63a3a"/>
+    <text x="105" y="432" text-anchor="middle" font-size="24" font-weight="700" fill="#ffffff">3</text>
+    <text x="155" y="414" font-size="23" font-weight="700" fill="#16233b">重启指望记住位置</text>
+    <text x="155" y="448" font-size="18" fill="#5b6b85">达芬奇不记窗口位置，重启后回 DISPLAY1，GL 又落 RX580</text>
+    <text x="1100" y="434" text-anchor="end" font-size="26" font-weight="700" fill="#a63a3a">×</text>
+
+    <rect x="60" y="486" width="1080" height="98" rx="14" fill="#fff4f4" stroke="#c62828" stroke-width="2"/>
+    <circle cx="105" cy="535" r="28" fill="#c62828"/>
+    <text x="105" y="544" text-anchor="middle" font-size="24" font-weight="700" fill="#ffffff">4</text>
+    <text x="155" y="526" font-size="23" font-weight="700" fill="#16233b">切回双屏太早（18:52）</text>
+    <text x="155" y="560" font-size="18" fill="#5b6b85">dual screen mode is not initialized → 崩溃</text>
+    <text x="1100" y="546" text-anchor="end" font-size="26" font-weight="700" fill="#c62828">×</text>
+
+    <rect x="60" y="598" width="1080" height="98" rx="14" fill="#e6f5ec" stroke="#237a4b" stroke-width="3"/>
+    <circle cx="105" cy="647" r="28" fill="#237a4b"/>
+    <text x="105" y="656" text-anchor="middle" font-size="24" font-weight="700" fill="#ffffff">5</text>
+    <text x="155" y="638" font-size="23" font-weight="700" fill="#16233b">成功（19:07）</text>
+    <text x="155" y="672" font-size="18" fill="#5b6b85">等第 4 个 shared context 建完才 /extend → 物理屏操作、V100 播放、无 FULL</text>
+    <text x="1100" y="658" text-anchor="end" font-size="26" font-weight="700" fill="#237a4b">✓</text>
+  </g>
+
+  <text x="600" y="735" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="21" font-weight="700" fill="#16233b">成功不只是"切不切"，而是"什么时候切"</text>
+</svg>
