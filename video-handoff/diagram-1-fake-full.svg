@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" width="1200" height="720">
+  <rect width="1200" height="720" fill="#f7f9fc"/>
+  <text x="60" y="70" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="34" font-weight="700" fill="#16233b">图1 · 假 FULL 的真实原因</text>
+  <text x="60" y="110" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="20" fill="#5b6b85">FULL 不是病，是症状：病根是 CUDA 与 OpenGL 握不上手</text>
+
+  <rect x="60" y="160" width="330" height="300" rx="18" fill="#ffffff" stroke="#c9d6e8" stroke-width="2"/>
+  <rect x="60" y="160" width="330" height="56" rx="18" fill="#1b4f9c"/>
+  <text x="225" y="198" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="24" font-weight="700" fill="#ffffff">V100 · 算力卡</text>
+  <text x="225" y="258" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="26" font-weight="700" fill="#16233b">CUDA 工厂</text>
+  <text x="225" y="300" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="19" fill="#5b6b85">解码 / 调色 / 降噪</text>
+  <text x="225" y="340" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="19" fill="#5b6b85">无视频接口 · 只能算</text>
+  <text x="225" y="410" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="20" font-weight="700" fill="#1b4f9c">算完了，要交给画师</text>
+
+  <rect x="810" y="160" width="330" height="300" rx="18" fill="#ffffff" stroke="#c9d6e8" stroke-width="2"/>
+  <rect x="810" y="160" width="330" height="56" rx="18" fill="#8a4b9c"/>
+  <text x="975" y="198" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="24" font-weight="700" fill="#ffffff">RX580 · 显示卡</text>
+  <text x="975" y="258" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="26" font-weight="700" fill="#16233b">OpenGL 画师</text>
+  <text x="975" y="300" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="19" fill="#5b6b85">把画面画进预览窗</text>
+  <text x="975" y="340" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="19" fill="#5b6b85">有 HDMI/DVI · 挂着物理屏</text>
+  <text x="975" y="410" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="20" font-weight="700" fill="#8a4b9c">工位天然长在这块卡</text>
+
+  <line x1="390" y1="310" x2="520" y2="310" stroke="#1b4f9c" stroke-width="5" stroke-dasharray="10 8"/>
+  <line x1="680" y1="310" x2="810" y2="310" stroke="#8a4b9c" stroke-width="5" stroke-dasharray="10 8"/>
+  <rect x="500" y="230" width="200" height="160" rx="16" fill="#fff4f4" stroke="#c62828" stroke-width="3"/>
+  <text x="600" y="272" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="22" font-weight="700" fill="#c62828">interop 门</text>
+  <text x="600" y="306" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="15" fill="#5b6b85">cuGraphicsGLRegisterImage</text>
+  <line x1="540" y1="330" x2="660" y2="370" stroke="#c62828" stroke-width="7" stroke-linecap="round"/>
+  <line x1="660" y1="330" x2="540" y2="370" stroke="#c62828" stroke-width="7" stroke-linecap="round"/>
+  <text x="600" y="408" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="16" font-weight="700" fill="#c62828">跨厂商 · 打不开</text>
+
+  <rect x="60" y="510" width="1080" height="130" rx="18" fill="#fff4f4" stroke="#c62828" stroke-width="2"/>
+  <text x="90" y="556" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="22" font-weight="700" fill="#c62828">Windows 回：cudaErrorOperatingSystem</text>
+  <text x="90" y="598" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="24" font-weight="700" fill="#16233b">达芬奇把它翻译成：GPU memory is full</text>
+  <text x="90" y="628" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="18" fill="#5b6b85">可 16 GB 显存只用了 3 GB —— 所以这是"假 FULL"</text>
+
+  <text x="600" y="690" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="18" fill="#5b6b85">铁律：算和显必须是同一张卡，interop 才握手成功</text>
+</svg>
