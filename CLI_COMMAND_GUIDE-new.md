@@ -198,6 +198,37 @@ wbh.exe physical status|enable|disable [--role display|compute] [--apply]
 wbh.exe help     # 或 -h / --help；无参数直接运行 wbh.exe 则打开 GUI
 ```
 
+## 14. Sunshine 本机令牌停流（实测，非 wbh 命令）
+
+> 这组命令**不是 wbh.exe 的子命令**——2026-12-08 用户拍板放弃"向用户要账户密码"方案后，停止 Sunshine 串流改用本机令牌。凭证每次现读、不缓存（Sunshine 每次启动轮换 token），全程走 `127.0.0.1` 回环，断网 / 无 AI 密钥也可用。
+
+**读令牌 + 查会话**（只读）：
+
+```powershell
+$TOKEN = (Get-Content "C:\Program Files\Sunshine\config\local-auth.token" -Raw).Trim()
+& curl.exe -sk -H "X-Sunshine-Local-Token: $TOKEN" "https://127.0.0.1:47990/api/runtime/sessions"
+```
+
+**停掉全部串流会话**（会断客户端画面，需用户确认）：
+
+```powershell
+& curl.exe -sk -X POST -H "X-Sunshine-Local-Token: $TOKEN" `
+  -w "`nHTTP %{http_code}`n" "https://127.0.0.1:47990/api/runtime/sessions/stop"
+```
+
+- 成功返回 HTTP 200 `{"status_message":"session termination requested","success":true}`；日志写 `Stopping streaming session ... reason=host_terminate`。
+- 这组能力已固化进 Core：读令牌 = `SunshineApi.ReadLocalToken()`，抓会话快照 = `ReadSessionInfo()`，停流 = `StopSessions()`（详见 `src/Wbh.Core/Sunshine/SunshineApi.cs`）。CLI 目前**没有**对应的 `sunshine` 子命令，GUI 通用模式内部调用。
+
+**几个必须记住的坑**（都来自实测）：
+
+| 坑 | 说明 |
+|---|---|
+| `guard stream-off` ≠ 停流 | 它只清工具箱内部的 `stream-mode.flag`（第二道门），**不碰 Sunshine 会话**。且必须在停流**之后**跑才有效（实时会话优先） |
+| token 停流不拆屏 | 走 `host_terminate`，不触发"销毁 VDD / 恢复显示"；Zako 拓展屏仍在，要拆屏得另调工具箱 `DESTROYMONITOR` |
+| PowerShell 语法 | `$TOKEN=$(tr ...)` 是 bash 语法，PS 不认；`Invoke-WebRequest -SkipCertificateCheck` 仅 PS7，PS5.1 用 `curl.exe` |
+| 尖括号是占位符 | 文档里的 `<...>` 不要照抄，PS 会当重定向符报语法错 |
+| 手算 hash 判密码无效 | 判密码对错直接 `curl -u` 打接口（200 即对），别手算 `SHA256(密码+salt)` |
+
 ---
 
 ## 附录：`--help` 原始输出（取自 `Cli.cs` 的 `Usage()`）
@@ -217,11 +248,12 @@ wbh.exe —— 达芬奇计算卡工具箱
   wbh.exe guard    status|recover-now|stream-on|stream-off [--apply]
   wbh.exe clean    virtual|reset-stuck|history [--apply]
   wbh.exe launch   [--mode Normal|Auto|AutoClean|Preview|Headless]
-                   [--wait 秒] [--clean-delay 秒] [--prefer MTT|Zako] [--allow-zako]
+                   [--wait 秒] [--clean-delay 秒] [--prefer MTT|Zako]
   wbh.exe display  plan|safety|bind|unbind|setres
-                   [--apply] [--kind MTT|Zako] [--prefer MTT|Zako] [--allow-zako]
+                   [--apply] [--kind MTT|Zako] [--prefer MTT|Zako]
   wbh.exe physical status|enable|disable [--role display|compute] [--apply]
                    实体显卡只读检测/启停；达芬奇运行中拒绝禁用
+  --allow-zako              没串流+Sunshine未运行时给 Zako 加权（实验，默认关）
                    注意：写操作默认 DryRun，必须显式 --apply 才执行
 
 通用选项：
