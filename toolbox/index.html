@@ -13,7 +13,26 @@
   --accent:#5ac8fa; --accent-bg:#153244;
   --ok:#4ade80; --warn:#fbbf24; --off:#64748b; --err:#f87171;
   --r:10px;
+  /* 2026-12-11 玻璃拟态 + 随机二次元背景：启动时 JS 设 --bg-image。
+     卡片用半透明+backdrop-filter；无图/无滤镜时回落到原实色，绝不白屏。 */
+  --panel:#151d2be0; --card:#1b2534d9; --card-hi:#223044e8;
 }
+/* 背景图铺满 + 50% 暗遮罩，保证白字在人物亮处也看得清（4.5:1 底线） */
+body::before{
+  content:'';position:fixed;inset:0;z-index:-2;pointer-events:none;
+  background-image:var(--bg-image,none);background-size:cover;background-position:center 30%;
+  background-repeat:no-repeat;
+}
+body::after{
+  content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;
+  background:rgba(9,14,23,.58);
+}
+/* 玻璃卡片：细亮边 + 磨砂背景，边框比纯色版略亮才有容器感 */
+.hero,.tool,.status,.dcard,.hw,.notice,.verdict-banner,.more-btn,.launch-warn{
+  backdrop-filter:blur(14px) saturate(120%);-webkit-backdrop-filter:blur(14px) saturate(120%);
+  border-color:rgba(255,255,255,.16);
+}
+.hero:hover,.tool:hover,.more-btn:hover{border-color:rgba(255,255,255,.3)}
 *{margin:0;padding:0;box-sizing:border-box}
 /* 外链统一样式：覆盖浏览器默认蓝/下划线（深色背景下看不清）。
    跟随主题文字色与强调色，字号与正文一致；hover 才高亮。 */
@@ -235,7 +254,323 @@ kbd{padding:2px 6px;border:1px solid var(--border-strong);border-radius:4px;back
 .doc-view.show{display:block}
 .doc-view h4{color:var(--text);font-size:12.5px;margin-bottom:6px}
 .hidden{display:none!important}
+/* ===== 2026-12-11 动漫贴纸 / 暖色手作 覆盖层 v2（替换原磨砂玻璃） =====
+   设计原则：奶油纸底 + 深棕墨线 + 厚卡片硬阴影 + 粉黄胶带贴纸 + 手写体标题。
+   二次元人物从右侧透出当立绘（半透明油纸，不是磨砂玻璃：无 backdrop-filter）。
+   零圆角玻璃感、零模糊；整段可删除回退到基础样式。 */
+:root{
+  --bg:#f7e9d4;
+  --panel:#fffaf0;
+  --card:#fffdf7;
+  --card-hi:#fff3df;
+  --border:#d9b998;
+  --border-strong:#b98a67;
+  --text:#4a3124;
+  --dim:#7e604c;
+  --faint:#a3856e;
+  --accent:#e86a92;
+  --accent-bg:#ffe4ee;
+  --ok:#2f9863;
+  --warn:#cf7b16;
+  --off:#b09a86;
+  --err:#d64550;
+  --ink:#4a3124;
+  --tape:#ffd767;
+  --pink:#ff9fb8;
+}
+/* 纸张底纹 + 右侧立绘透出 */
+body{
+  background:radial-gradient(circle at 1px 1px,rgba(120,84,54,.09) 1px,transparent 0) 0 0/18px 18px,var(--bg) !important;
+  padding:22px 26px !important;
+}
+body::before{background-size:cover !important;background-position:78% 24% !important}
+body::after{
+  background:
+    linear-gradient(90deg,
+      rgba(255,250,240,.96) 0%,
+      rgba(255,250,240,.93) 32%,
+      rgba(255,250,240,.78) 55%,
+      rgba(255,250,240,.38) 78%,
+      rgba(255,250,240,.16) 100%),
+    radial-gradient(circle at 1px 1px,rgba(120,84,54,.07) 1px,transparent 0) 0 0/16px 16px !important;
+}
+/* 主容器：厚纸卡 + 深棕墨边 + 硬投影（不是玻璃） */
+.app{
+  background:linear-gradient(90deg,rgba(255,250,240,.97) 0%,rgba(255,250,240,.93) 46%,rgba(255,250,240,.76) 100%) !important;
+  border:3px solid var(--ink) !important;
+  border-radius:24px !important;
+  box-shadow:9px 10px 0 rgba(74,49,36,.20),0 18px 50px rgba(74,49,38,.12) !important;
+  backdrop-filter:none !important;-webkit-backdrop-filter:none !important;
+}
+/* 标题栏：奶油黄横幅 + 胶带 + 手写标题 */
+.titlebar{
+  position:relative;
+  background:linear-gradient(180deg,#ffd76a,#ffe9a8) !important;
+  border-bottom:3px solid var(--ink) !important;
+  padding:14px 22px !important;
+  backdrop-filter:none !important;-webkit-backdrop-filter:none !important;
+}
+.titlebar::after{
+  content:'';position:absolute;left:50%;top:-9px;width:96px;height:18px;
+  transform:translateX(-50%) rotate(-2deg);
+  background:rgba(255,159,184,.55);border:1px solid rgba(74,49,36,.18);
+  box-shadow:0 2px 0 rgba(74,49,36,.08);pointer-events:none;
+}
+.logo{border:2px solid var(--ink);border-radius:12px;box-shadow:2px 2px 0 rgba(74,49,36,.2)}
+.title-info h1{
+  font-family:"Segoe Print","Comic Sans MS","华文琥珀","Microsoft YaHei",sans-serif !important;
+  font-size:19px !important;font-weight:800 !important;color:var(--text) !important;
+  background:none !important;-webkit-background-clip:border-box !important;background-clip:border-box !important;
+  -webkit-text-fill-color:var(--text) !important;
+  text-shadow:2px 2px 0 var(--tape),4px 4px 0 rgba(74,49,36,.10);letter-spacing:.5px !important;
+}
+.title-info h1::before{content:'✿ ';color:var(--accent)}
+.title-info p{color:#6b4a35 !important}
+.win-dots i{border:2px solid var(--ink)}
+.win-dots i:nth-child(1){background:var(--pink) !important}
+.win-dots i:nth-child(2){background:var(--tape) !important}
+.win-dots i:nth-child(3){background:#a8dcc4 !important}
+/* 统一卡片：白纸 + 2px 墨线 + 4px 硬阴影，彻底去掉 backdrop-filter */
+.hero,.tool,.status,.dcard,.hw,.notice,.verdict-banner,.more-btn,.launch-warn,
+.about-card,.ditem,.extra-btn,.tl-meta,.log-bar{
+  background:var(--card) !important;
+  border:2px solid var(--border) !important;
+  border-radius:16px !important;
+  box-shadow:4px 4px 0 rgba(74,49,36,.13) !important;
+  backdrop-filter:none !important;-webkit-backdrop-filter:none !important;
+}
+.hero:hover,.tool:hover,.more-btn:hover,.extra-btn:hover{
+  background:var(--card-hi) !important;
+  border-color:var(--ink) !important;
+  box-shadow:6px 7px 0 rgba(74,49,36,.18) !important;
+  transform:translate(-2px,-2px) !important;
+}
+/* 主推按钮：粉橙渐变 + 偏移硬阴影，按下去会"陷进去" */
+.hero.primary{
+  background:linear-gradient(135deg,#ff9fb8,#ffc27a) !important;
+  border:2px solid var(--ink) !important;
+  box-shadow:5px 5px 0 #d16c8c !important;
+}
+.hero.primary:hover{box-shadow:7px 7px 0 #d16c8c !important;transform:translate(-2px,-2px) !important}
+.hero.primary .ic{background:#fff !important;border:2px solid var(--ink) !important;color:var(--accent) !important}
+.hero .ic,.tool .ic{
+  border-radius:10px !important;background:var(--accent-bg) !important;
+  border:2px solid var(--ink) !important;color:var(--accent) !important;
+  box-shadow:2px 2px 0 rgba(74,49,36,.15) !important;
+}
+.hero .name,.tool .n{color:var(--text) !important}
+.hero .desc,.tool .d{color:var(--dim) !important}
+/* 贴纸徽章：歪一点才有手作感 */
+.badge,.tag-mini,.mini-tag,.tag{
+  background:var(--tape) !important;color:var(--text) !important;
+  border:1.5px solid var(--ink) !important;border-radius:7px !important;
+  transform:rotate(-3deg);box-shadow:1px 2px 0 rgba(74,49,36,.2);font-weight:700 !important;
+}
+.badge{margin-left:4px}
+/* 分区标题：花朵 + 虚线，像手账分隔 */
+.section-label{
+  color:var(--dim) !important;font-weight:700 !important;
+  padding-left:22px;position:relative;letter-spacing:1px !important;
+}
+.section-label::before{content:'✿';position:absolute;left:0;top:-1px;color:var(--accent);font-size:13px}
+.section-label::after{background:repeating-linear-gradient(90deg,var(--border) 0 6px,transparent 6px 11px) !important}
+/* 便利贴：黄 / 粉，带气泡小尖角 */
+.notice{
+  position:relative;background:#fff2c4 !important;color:var(--text) !important;
+  border:2px solid var(--ink) !important;border-left:6px solid var(--tape) !important;
+  border-radius:12px !important;box-shadow:4px 4px 0 rgba(74,49,36,.14) !important;
+  transform:rotate(-.25deg);font-size:11.5px !important;
+}
+.notice:not(.danger)::before{
+  content:'';position:absolute;left:24px;top:-9px;width:0;height:0;
+  border-left:9px solid transparent;border-right:9px solid transparent;
+  border-bottom:9px solid var(--ink);
+}
+.notice span{color:var(--dim) !important}
+.notice b{color:var(--text) !important}
+.notice.danger{
+  background:#ffe1e7 !important;border-left-color:#ff8fa8 !important;
+  color:#a33245 !important;transform:rotate(.2deg);
+}
+.notice.danger b{color:#a33245 !important}
+.notice.danger span{color:#8d5563 !important}
+/* 硬件卡：贴一条半透明胶带 */
+.hw{position:relative;background:#fffdf7 !important;border:2px solid var(--ink) !important}
+.hw::before{
+  content:'';position:absolute;top:-8px;left:26px;width:86px;height:17px;
+  background:rgba(255,203,92,.78);border:1px solid rgba(74,49,36,.16);
+  transform:rotate(-3deg);pointer-events:none;
+}
+.hw-head{color:var(--ok) !important}
+.hw-head .tag{background:transparent !important}
+.hw-item{border-left:2px dashed var(--border) !important}
+.hw-item .k,.hw-item .sub{color:var(--dim) !important}
+.hw-item .v{color:var(--text) !important}
+/* 右列状态卡略透，让立绘从纸后浮出；文字区仍保持白纸对比 */
+.main section:last-child>.status{background:rgba(255,253,247,.84) !important}
+/* 状态行：虚线分隔，圆点描边 */
+.srow{border-bottom:1px dashed var(--border) !important}
+.srow:last-child{border-bottom:none !important}
+.srow .k{color:var(--dim) !important}
+.dot{border:1px solid rgba(74,49,36,.28)}
+.kv{border-bottom:1px dashed var(--border) !important}
+.kv .k{color:var(--faint) !important}
+.kv .v{color:var(--text) !important}
+.dcard h3{color:var(--dim) !important}
+.dcard h3::before{background:var(--accent) !important;border-radius:2px}
+/* 日志区：深色小黑板贴纸，与奶油纸形成对比 */
+.log{
+  background:#2f2823 !important;border:2px solid var(--ink) !important;
+  border-radius:14px !important;box-shadow:4px 4px 0 rgba(74,49,36,.2) !important;
+}
+.log .t{color:#c8ab90 !important}
+.log .m{color:#f2e5d5 !important}
+.log .m.ok{color:#8fe0a8 !important}
+.log .m.hl{color:#ffd98a !important}
+.log .m.warn{color:#ffc27a !important}
+.log .m.err{color:#ff9aa2 !important}
+.log::-webkit-scrollbar-thumb{background:#6b5141 !important;border-color:#2f2823 !important}
+.log-bar{background:#fff3df !important}
+.log-bar .lb{color:var(--dim) !important}
+/* 页内按钮：键帽式小贴纸 */
+.log-bar button,.back,.page-actions button,.outline-btn,.page-head .back{
+  background:#fffdf7 !important;border:2px solid var(--ink) !important;
+  border-radius:9px !important;box-shadow:2px 2px 0 rgba(74,49,36,.16) !important;
+  color:var(--text) !important;
+}
+.log-bar button:hover,.back:hover,.page-actions button:hover,.outline-btn:hover{
+  background:var(--accent-bg) !important;border-color:var(--accent) !important;color:var(--accent) !important;
+}
+/* 标签页：选中项做成粉色小胶囊 */
+.tabs{border-bottom:2px dashed var(--border) !important}
+.tab{border-radius:9px 9px 0 0 !important;color:var(--dim) !important}
+.tab.on{background:var(--accent-bg) !important;border-bottom:3px solid var(--accent) !important;color:var(--accent) !important}
+/* 结论横幅 */
+.verdict-banner .vh{color:var(--ok) !important}
+.verdict-banner.bad .vh{color:var(--err) !important}
+.verdict-banner .vl{color:var(--dim) !important}
+/* 时间线圆点 */
+.tl::before{background:var(--border) !important}
+.tl-step::before{background:var(--card) !important;border-color:var(--border-strong) !important}
+.tl-step.done::before{background:var(--ok) !important;border-color:var(--ok) !important}
+.tl-step .th{color:var(--text) !important}
+.tl-step .td{color:var(--faint) !important}
+/* 底栏：暖纸 + 深棕顶边，kbd 像实体键帽 */
+.statusbar{
+  background:#ffe9bd !important;border-top:3px solid var(--ink) !important;
+  color:#6b4a35 !important;
+}
+kbd{
+  background:#fffdf7 !important;border:2px solid var(--ink) !important;border-radius:6px !important;
+  box-shadow:1px 2px 0 rgba(74,49,36,.18) !important;color:var(--text) !important;
+}
+/* 链接：虚线墨线，hover 变粉 */
+a{color:var(--text) !important;border-bottom:1px dashed var(--border-strong) !important}
+a:hover{color:var(--accent) !important;border-bottom-color:var(--accent) !important}
+.link-btn{color:var(--dim) !important}
+.link-btn:hover{color:var(--accent) !important;border-bottom-color:var(--accent) !important}
+.quick button{color:var(--dim) !important;border-bottom:1px dashed var(--border-strong) !important}
+.quick button:hover{color:var(--accent) !important;border-bottom-color:var(--accent) !important}
+.about-card p,.about-card .ver,.author .ap{color:var(--dim) !important}
+.tags span{background:#fff8e8 !important;border:1.5px solid var(--border) !important;border-radius:7px}
+.author{background:#fff8e8 !important;border:2px solid var(--border) !important;border-radius:12px !important;border-bottom:2px solid var(--border) !important}
+.avatar{background:var(--accent-bg) !important;border:2px solid var(--ink) !important;color:var(--accent) !important}
+.raw,.doc-view{background:#fff8e8 !important;border:2px solid var(--border) !important;border-radius:12px !important;color:var(--dim) !important}
+.hist th{color:var(--faint) !important;border-bottom:2px dashed var(--border) !important}
+.hist td{border-bottom:1px dashed var(--border) !important;color:var(--text) !important}
+
+
+
+/* ===== 2026-12-11 新主页：解锁后默认，大图当主角，只有三个项目 ===== */
+#pageHome{min-height:100vh;display:flex;flex-direction:column;padding:36px 44px}
+/* 新主页时把全局暗遮罩换成从暗到透的斜向渐变：左下压暗放按钮，右上人物清晰 */
+body.on-home::after{
+  background:linear-gradient(105deg,rgba(18,12,8,.62) 0%,rgba(18,12,8,.34) 38%,rgba(18,12,8,.06) 68%,rgba(18,12,8,0) 100%) !important;
+}
+body.on-home ::-webkit-scrollbar{display:none}
+/* 新主页只留图 + 三项目：日志栏/底栏/标题栏隐去；进高级页或启动流程会自动恢复 */
+body.on-home .log-dock,body.on-home .statusbar,body.on-home .titlebar{display:none !important}
+body.on-home .app{border:0 !important;box-shadow:none !important;background:transparent !important;max-width:none !important}
+.home-brand{display:flex;align-items:center;gap:12px}
+.home-brand .logo{width:44px;height:44px;border:2px solid var(--ink);border-radius:12px;box-shadow:2px 2px 0 rgba(74,49,36,.25)}
+.home-brand h1{
+  font-family:"Segoe Print","Comic Sans MS","华文琥珀","Microsoft YaHei",sans-serif;
+  font-size:21px;color:#fff;text-shadow:2px 2px 0 rgba(74,49,36,.7);letter-spacing:.5px;
+}
+.home-brand p{font-size:12px;color:#f3e4d2;text-shadow:1px 1px 0 rgba(74,49,36,.6);margin-top:2px}
+.home-spacer{flex:1}
+/* 按钮像浮在图上的轻玻璃胶囊：不抢人物，左侧竖排只占一条窄边 */
+.home-actions{display:flex;flex-direction:column;gap:12px;margin-bottom:26px;align-items:flex-start}
+.home-card{
+  display:flex;align-items:center;gap:14px;
+  width:250px;padding:11px 18px 11px 12px;
+  background:rgba(16,20,30,.52);
+  border:1px solid rgba(255,255,255,.26);
+  border-radius:999px;
+  box-shadow:0 6px 22px rgba(0,0,0,.34),inset 0 1px 0 rgba(255,255,255,.14);
+  cursor:pointer;color:#f6f3ef;font-family:"Microsoft YaHei",sans-serif;
+  -webkit-backdrop-filter:blur(10px) saturate(130%);backdrop-filter:blur(10px) saturate(130%);
+  transition:transform .14s,background .14s,border-color .14s;
+}
+.home-card:hover{transform:translateX(4px);background:rgba(26,34,50,.68);border-color:rgba(255,255,255,.5)}
+.home-card .hc-ic{
+  flex:0 0 36px;height:36px;width:36px;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;font-size:17px;
+  background:linear-gradient(135deg,rgba(255,159,184,.92),rgba(255,194,122,.92));
+  color:#4a3124;box-shadow:0 2px 10px rgba(255,159,184,.45);
+}
+.home-card.primary{background:rgba(30,22,34,.6);border-color:rgba(255,183,197,.55)}
+.home-card .hc-t{font-size:14px;font-weight:700;display:block;line-height:1.3}
+.home-card .hc-d{font-size:10.5px;color:rgba(246,243,239,.72);line-height:1.4;display:block;margin-top:2px}
+.home-card.primary .hc-d{color:rgba(255,214,222,.85)}
+.home-card .hc-body{min-width:0;flex:1}
+.home-foot{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.home-adv,.home-back{
+  background:rgba(255,253,247,.92);border:2px solid #4a3124;border-radius:22px;
+  padding:7px 15px;font:700 12px/1.2 "Microsoft YaHei",sans-serif;color:#4a3124;
+  cursor:pointer;box-shadow:2px 2px 0 rgba(74,49,36,.25);
+}
+.home-adv:hover,.home-back:hover{background:#ffe4ee}
+.home-unlock{font-size:11.5px;color:#f3e4d2;text-shadow:1px 1px 0 rgba(74,49,36,.6)}
+.home-unlock a{color:#fff;border-bottom:1px dashed #fff;text-shadow:1px 1px 0 rgba(74,49,36,.6)}
+/* 旧主页「常用」列：更多工具按钮沉到底部，避免上面按钮少时下面一大片空白 */
+.main>section:first-child{display:flex;flex-direction:column}
+.main>section:first-child .more-btn{margin-top:auto}
+/* 旧主页顶部返回条 */
+.back-home{
+  display:inline-block;margin-bottom:12px;background:#fffdf7;border:2px solid #4a3124;
+  border-radius:20px;padding:6px 14px;font:700 12px/1.2 "Microsoft YaHei",sans-serif;
+  color:#4a3124;cursor:pointer;box-shadow:2px 2px 0 rgba(74,49,36,.2);
+}
+.back-home:hover{background:#ffe4ee}
+
 </style>
+<script>
+/* 2026-12-11 每次启动随机一张背景图。3 张都在 toolbox/bg/，随 exe 输出。
+   用 Math.random 即时选，不用 localStorage（保证每次启动都换）。
+   图片加载失败不报错——CSS 有 --bg-image:none 回落，body 仍是纯色背景。 */
+(function(){
+  var i=Math.floor(Math.random()*3);
+  // 真机：C# 注入 toolbox.local 虚主机名 URL，WebView2 自己去读 toolboxggN.jpg。
+  // （2026-12-11：不再把 base64 塞进 NavigateToString，那会让 WebView2 起不来。）
+  // 本地预览：没有注入时用相对路径 bg/bgN.jpg（HTTP 服务能加载）。
+  var injected=window.__bgImages;
+  var url=(injected&&injected.length)?injected[i%injected.length]:'bg/bg'+(i+1)+'.jpg';
+  var probe=new Image();
+  probe.onload=function(){document.documentElement.style.setProperty('--bg-image','url("'+url+'")');};
+  probe.onerror=function(){document.documentElement.style.setProperty('--bg-image','none');};
+  probe.src=url;
+  // 供 C# 解锁后即时注入 data URL 时重新选图（head 里的 IIFE 只跑一次）
+  window.__wbhReloadBg=function(){
+    var imgs=window.__bgImages;
+    if(!imgs||!imgs.length)return;
+    var u=imgs[Math.floor(Math.random()*imgs.length)];
+    var p=new Image();
+    p.onload=function(){document.documentElement.style.setProperty('--bg-image','url("'+u+'")');};
+    p.src=u;
+  };
+})();
+</script>
 </head>
 <body>
 <div class="app">
@@ -248,18 +583,41 @@ kbd{padding:2px 6px;border:1px solid var(--border-strong);border-radius:4px;back
     <div class="win-dots"><i></i><i></i><i></i></div>
   </header>
 
+
+  <!-- ===== 新主页：解锁后默认，大图 + 三个项目 ===== -->
+  <div id="pageHome">
+    <div class="home-brand">
+      <img class="logo" src="logo.png" alt="logo">
+      <div>
+        <h1>达芬奇算力卡工具箱</h1>
+        <p>假 FULL 修复 · 显示卡 + headless NVIDIA 算卡</p>
+      </div>
+    </div>
+    <div class="home-spacer"></div>
+    <div class="home-actions">
+      <button class="home-card primary" data-act="launch.quick">
+        <span class="hc-ic">▶</span>
+        <span class="hc-body"><span class="hc-t">一键启动</span>
+        <span class="hc-d">检测 → 注册 ICD → 有达芬奇就启动，没有就只完成注册</span></span>
+      </button>
+      <button class="home-card" data-act="icd.recover">
+        <span class="hc-ic">↺</span>
+        <span class="hc-body"><span class="hc-t">恢复 ICD</span>
+        <span class="hc-d">回滚到最近备份 / 恢复原厂显示卡驱动</span></span>
+      </button>
+      <button class="home-card" data-act="lcd.launch">
+        <span class="hc-ic">▣</span>
+        <span class="hc-body"><span class="hc-t">启动 LCD 工具</span>
+        <span class="hc-d">独立的「达芬奇计算卡 ICD 选择显卡版」BAT（会弹 UAC）</span></span>
+      </button>
+    </div>
+    <div class="home-foot">
+      <button class="home-adv" id="homeAdvanced">高级 ▸ 完整工具箱</button>    </div>
+  </div>
+
   <!-- ===== 主界面 ===== -->
   <div id="pageMain">
-    <div class="notice">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/></svg>
-      <div><b>需要双显卡</b> <span>—— 一块物理显示卡 + 一块 headless NVIDIA 算卡。单卡机器无法修复。</span></div>
-    </div>
-
-    <div class="notice danger">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/></svg>
-      <div><b>切勿在设备管理器禁用/卸载虚拟显示驱动</b> <span>—— 本机实测会让 HnTrustCircleService 崩溃、系统硬卡死只能强重启。开关虚拟屏请用下面的「启用/禁用」按钮；真卡死了按 Ctrl+Shift+Alt+Q 或点「一键清残留」恢复。</span></div>
-    </div>
-
+    <button class="back-home" id="backHome">◂ 返回新主页</button>
     <div class="hw">
       <div class="hw-head">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg>
@@ -279,7 +637,7 @@ kbd{padding:2px 6px;border:1px solid var(--border-strong);border-radius:4px;back
         <!-- 按钮从 C# ActionCatalog 注入生成，HTML 不硬编码按钮（清单唯一来源） -->
         <div id="launchButtons"></div>
         <div class="quick" id="launchQuick"></div>
-        <div id="launchExtra"></div>
+        <div id="launchExtra"><button class="hero" data-act="headless.mtt"><div class="ic">▶</div><div class="body"><div class="name">以原版 sunshine 的 mtt vdd 无头显卡串流 <span class="badge">串流</span></div><div class="desc">原版 Sunshine + MTT VDD · 启动后不清屏，虚拟屏留给串流</div></div><div class="arrow">→</div></button></div>
         <button class="more-btn" id="moreBtn"><span>更多工具</span><span class="cnt" id="moreCnt">▾</span></button>
       </section>
 
@@ -317,7 +675,28 @@ kbd{padding:2px 6px;border:1px solid var(--border-strong);border-radius:4px;back
     </div>
 
     <!-- 工具页各组按钮从 C# ActionCatalog 注入生成；"传统菜单"套娃按钮不列入清单 -->
-    <div id="toolGroups"></div>
+    <!-- 2026-12-11 03:05 修重复：静态占位必须放在 #toolGroups 容器内，
+         真机注入 box.innerHTML='' 才会一起清掉；放外面会和注入清单叠成两组"无头串流"。 -->
+    <div id="toolGroups">
+    <!-- 静态预览占位：与 ActionCatalog 的 id/label 一致；真机注入时 renderButtons 会清空本容器再渲染真实清单 -->
+    <div class="group"><div class="section-label">检测与诊断</div><div class="tool-grid">
+      <button class="tool" data-act="detect.status"><div class="ic">•</div><div class="b"><div class="n">环境检测 <span class="tag">只读</span></div><div class="d">四项结论：能不能用 / 缺什么 / count / 绑卡</div></div></button>
+      <button class="tool" data-act="detect.diagnose"><div class="ic">•</div><div class="b"><div class="n">诊断报告 <span class="tag">只读</span></div><div class="d">硬件 + 驱动 + 虚拟屏逐条打包</div></div></button>
+      <button class="tool" data-act="detect.history"><div class="ic">•</div><div class="b"><div class="n">启动历史</div><div class="d">最近 N 次结果 / 耗时 / 日期</div></div></button>
+      <button class="tool" data-act="detect.update"><div class="ic">•</div><div class="b"><div class="n">检查更新 <span class="tag">只读</span></div><div class="d">对比 GitHub 仓库最新版本</div></div></button>
+    </div></div>
+    <div class="group"><div class="section-label">虚拟屏与 Zako 控制</div><div class="tool-grid">
+      <button class="tool" data-act="display.enable"><div class="ic">•</div><div class="b"><div class="n">启用虚拟屏</div><div class="d">启用 MTT VDD / Zako 设备实例</div></div></button>
+      <button class="tool" data-act="display.disable"><div class="ic">•</div><div class="b"><div class="n">禁用虚拟屏</div><div class="d">只禁设备实例、不动驱动本身</div></div></button>
+      <button class="tool" data-act="display.bind"><div class="ic">•</div><div class="b"><div class="n">绑卡出屏</div><div class="d">绑算卡 + 重建虚拟屏</div></div></button>
+      <button class="tool" data-act="display.unbind"><div class="ic">•</div><div class="b"><div class="n">解绑交还</div><div class="d">MTT / Zako 恢复默认不出屏</div></div></button>
+    </div></div>
+    <div class="group"><div class="section-label">无头串流</div><div class="tool-grid">
+      <button class="tool" data-act="headless.zako"><div class="ic">▶</div><div class="b"><div class="n">以 qiin2333 版 sunshine 的 zako 无头显卡串流 <span class="tag">串流</span></div><div class="d">改版 Sunshine + Zako VDD · 启动后不清屏 · 虚拟屏留给串流</div></div></button>
+      <button class="tool" data-act="headless.mtt"><div class="ic">▶</div><div class="b"><div class="n">以原版 sunshine 的 mtt vdd 无头显卡串流 <span class="tag">串流</span></div><div class="d">原版 Sunshine + MTT VDD · 启动后不清屏 · 虚拟屏留给串流</div></div></button>
+    </div></div>
+    </div><!-- /#toolGroups -->
+
   </div>
 
   <!-- ===== 检测中心页（四标签共享一次取数） ===== -->
@@ -420,7 +799,9 @@ kbd{padding:2px 6px;border:1px solid var(--border-strong);border-radius:4px;back
   </div>
 
   <footer class="statusbar">
-    <div class="item"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>Alt</kbd><kbd>Q</kbd><span>紧急恢复</span></div>
+    <div class="item"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>Alt</kbd><kbd>L</kbd><span>全禁/恢复虚拟屏</span></div>
+    <div class="item"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>Alt</kbd><kbd>X</kbd><span>紧急恢复</span></div>
+    <div class="item"><kbd>Win</kbd><kbd>Shift</kbd><kbd>S</kbd><span>截屏（PrtScn 在本界面无效）</span></div>
     <div class="item"><i class="dot off"></i><span>守卫 0 · 看门狗 0</span></div>
     <div class="spacer"></div>
     <button class="link-btn" id="aboutLink">关于</button>
@@ -430,14 +811,15 @@ kbd{padding:2px 6px;border:1px solid var(--border-strong);border-radius:4px;back
 
 <script>
 (function(){
-  var allPages=['pageMain','pageTools','pageAbout','pageDetect','pageLaunch'].map(function(id){return document.getElementById(id);});
-  var main=document.getElementById('pageMain'),tools=document.getElementById('pageTools'),about=document.getElementById('pageAbout');
+  var allPages=['pageHome','pageMain','pageTools','pageAbout','pageDetect','pageLaunch'].map(function(id){return document.getElementById(id);});
+  var home=document.getElementById('pageHome'),main=document.getElementById('pageMain'),tools=document.getElementById('pageTools'),about=document.getElementById('pageAbout');
   var log=document.getElementById('log');
   function show(page){
     var target=(typeof page==='string')?document.getElementById(page):page;
     if(!target){logLine('页面切换失败：目标不存在','err');return;}
     allPages.forEach(function(p){if(p)p.classList.add('hidden');});
     target.classList.remove('hidden');
+    document.body.classList.toggle('on-home',target===home);
     // 回到主界面时刷新滚动位置，避免隐藏页残留的 scrollTop 让内容看着"卡住/空白"
     window.scrollTo(0,0);
     if(target===main&&window.__logFollow!==false)log.scrollTop=log.scrollHeight;
@@ -477,8 +859,9 @@ kbd{padding:2px 6px;border:1px solid var(--border-strong);border-radius:4px;back
   }
   function send(id){
     // 会黑屏的启动动作：launch.*（除 preview）+ 无头大标签里可执行的 zako/mtt/generic
-    var isLaunch = id.indexOf('launch.')===0 && id!=='launch.preview';
-    var isHeadlessRun = id==='headless.zako' || id==='headless.mtt' || id==='headless.generic';
+    // launch.quick 是路线A（零黑屏零切屏），不走黑屏倒计时；其余 launch.* 照旧
+    var isLaunch = id.indexOf('launch.')===0 && id!=='launch.quick';
+    var isHeadlessRun = id==='headless.zako' || id==='headless.mtt';
     if(__launchBusy && (isLaunch||isHeadlessRun)){
       logLine('启动流程进行中，已忽略重复点击（请勿连点）','warn');return;
     }
@@ -512,20 +895,24 @@ kbd{padding:2px 6px;border:1px solid var(--border-strong);border-radius:4px;back
         var b2=document.createElement('button');b2.className='hero';b2.setAttribute('data-act',it.id);
         b2.innerHTML='<div class="ic">•</div><div class="body"><div class="name">'+it.label+'</div><div class="desc">'+it.desc+'</div></div><div class="arrow">→</div>';
         heroBox.appendChild(b2);
-      } else if(it.id==='launch.wizard'){
-        // 启动前检查：独占快捷链接下方一行，不再和无头串流挤在一起（避免误导）
-        var e=document.createElement('button');e.className='extra-btn';e.setAttribute('data-act',it.id);
-        e.innerHTML='<span>'+it.label+'</span><span class="x-note">仅多显示检查信息 · 等同全自动</span>';
-        extraBox.appendChild(e);
       } else {
         var q=document.createElement('button');q.setAttribute('data-act',it.id);q.textContent=it.label;
         quickBox.appendChild(q);
       }
     });
+    // 2026-12-11 02:43 用户要求：headless.mtt 在旧主页首页做成大按钮（原来 .quick 11.5px 小链接字太小）。
+    // 从同一份清单里挑出来渲染 hero 规格，文案取清单，不硬编码。
+    var mtt=items.filter(function(i){return i.id==='headless.mtt';})[0];
+    if(mtt){
+      var hm=document.createElement('button');hm.className='hero';hm.setAttribute('data-act',mtt.id);
+      hm.innerHTML='<div class="ic">▶</div><div class="body"><div class="name">'+mtt.label+' <span class="badge">串流</span></div><div class="desc">原版 Sunshine + MTT VDD · 启动后不清屏，虚拟屏留给串流</div></div><div class="arrow">→</div>';
+      extraBox.appendChild(hm);
+    }
     // 工具页按 group 渲染（不含 system 组，退出在关于页/底栏）
+    // launch 组已在首页全量渲染 → 工具页跳过，杜绝两处重复（2026-12-11 用户指出）
     var box=document.getElementById('toolGroups');
     box.innerHTML='';   // 先清空，杜绝重复追加导致返回卡死
-    groups.filter(function(g){return g.id!=='system';}).forEach(function(g){
+    groups.filter(function(g){return g.id!=='system' && g.id!=='launch';}).forEach(function(g){
       var gi=items.filter(function(i){return i.group===g.id;});
       if(!gi.length)return;
       var div=document.createElement('div');div.className='group';
@@ -557,6 +944,25 @@ kbd{padding:2px 6px;border:1px solid var(--border-strong);border-radius:4px;back
     return [fn+' · 未识别为算卡','warn'];
   }
   function dotCls(ok){return ok?'ok':'err';}
+
+  // 当前会话实时状态行（2026-12-09）：与"上次启动"历史值分开。
+  // 手动启动照样给数据，但必须标注 observe-only —— 不能冒充本工具的结果。
+  function healthRows(hz){
+    hz=hz||{};
+    if(!hz.process_running) return kv('当前会话','达芬奇未运行 —— 无实时判据','');
+    var trusted=(hz.reliability==='trusted-toolbox');
+    var anchor=hz.session_anchor_found;
+    var cls=(!anchor)?'warn':(hz.full_error?'err':(hz.gl_on_compute?'ok':'warn'));
+    var prefix=trusted?'本工具箱启动':'⚠ 非本工具箱启动（仅供观察）';
+    var text=prefix+' · '+(anchor?'本次会话':'锚点未找到，仅供观察')
+      +(hz.session_start?'（'+esc(hz.session_start)+'）':'')
+      +' · '+(hz.has_gl?(hz.gl_on_compute?'GL 在算卡':'GL 不在算卡'):'GL 未落点')
+      +(hz.full_error?' · ⚠ 会话内有 FULL 错误':' · 会话内未见 FULL');
+    var rows=kv('当前会话',text,cls);
+    if(hz.full_error&&(hz.full_evidence||[]).length)
+      rows+=kv('FULL 日志依据',hz.full_evidence[0],'err');
+    return rows;
+  }
 
   function renderOverview(o){
     var t=o.topology||{}, missing=o.missing||[];
@@ -619,6 +1025,12 @@ kbd{padding:2px 6px;border:1px solid var(--border-strong);border-radius:4px;back
     var lic=o.license||{};
     h+='<div class="dcard"><h3>检测项</h3>'+
        kv('达芬奇安装',(o.resolve||[]).length?o.resolve[0]:'未找到',(o.resolve||[]).length?'ok':'err')+
+       // OpenGL 落点（2026-12-09）：历史固化值 + 唯一判据，明确标注"上次启动"，不冒充当前会话。
+       kv('OpenGL 落点 · 上次启动',(o.gl_context?(o.gl_context.human||'达芬奇未运行 / 无记录'):'达芬奇未运行 / 无记录')
+          +(o.gl_context&&o.gl_context.measured_at?('（'+o.gl_context.measured_at+'）'):''),
+          o.gl_context&&o.gl_context.has_record?(o.gl_context.on_compute?'ok':'err'):'')+
+       // 当前会话实时快照（2026-12-09）：手动启动只给观察数据，标注 observe-only。
+       healthRows(o.health)+
        kv('达芬奇授权',lic.edition?(lic.edition+(lic.studio_confirmed?' · Studio 实锤':(lic.level==='weak'?' · 弱判':' · 未确认'))):'未检测',
           lic.studio_confirmed?'ok':(lic.edition==='Studio'?'warn':'err'))+
        (lic.note?kv('授权依据',lic.note,lic.studio_confirmed?'':'warn'):'')+
@@ -657,8 +1069,33 @@ kbd{padding:2px 6px;border:1px solid var(--border-strong);border-radius:4px;back
       var h='';
       h+='<div class="srow"><span class="k">Sunshine</span><span class="v '+(e.running?'ok':'off')+'"><i class="dot '+(e.running?'ok':'off')+'"></i>'+(e.running?'运行中':'未运行')+'</span></div>';
       h+='<div class="srow"><span class="k">串流会话</span><span class="v '+(e.streaming?'warn':'off')+'"><i class="dot '+(e.streaming?'warn':'off')+'"></i>'+(e.streaming?('使用中'+(e.streaming_client?' · '+esc(e.streaming_client):'')):'未串流')+'</span></div>';
+      // 串流模式：2026-12-09 新增。只提示，不改安全门（use_vdd=false 时 CanTouchZako 仍不放行）。
+      if(e.streaming&&e.session_info_read){
+        h+='<div class="srow"><span class="k">串流模式</span><span class="v '+(e.session_use_vdd?'warn':'txt')+'">'+(e.session_use_vdd?'虚拟屏串流（Zako）':'⚠ 物理屏串流（未使用 Zako 虚拟屏）')+'</span></div>';
+      }
       h+='<div class="srow"><span class="k">已配对设备</span><span class="v txt">'+(paired.length?(paired.length+' 台 · '+esc(paired.join('、'))):'无')+'</span></div>';
       h+='<div class="srow"><span class="k">实测黑屏耗时</span><span class="v txt">'+esc(black)+'</span></div>';
+      // OpenGL 落点（上次工具箱启动的历史固化值）—— 明确标注来源，绝不冒充当前会话。
+      // 2026-12-09 用户指出：手动启动达芬奇也可能落错卡并报 FULL，历史值不能证明当前无错。
+      var glAt=e.gl_measured_at?('（'+esc(e.gl_measured_at)+'）'):'';
+      h+='<div class="srow"><span class="k">OpenGL 落点 · 上次启动记录</span><span class="v '+(e.gl_has_record?(e.gl_on_compute?'ok':'err'):'off')+'">'+(e.gl_human?esc(e.gl_human):'达芬奇未运行 / 无记录')+glAt+'</span></div>';
+      // 当前会话实时判据（2026-12-09）：手动启动标注 observe-only，只能观察不能当工具箱结果。
+      var hz=e.health||{};
+      if(hz.process_running){
+        var trusted=(hz.reliability==='trusted-toolbox');
+        var hzCls=(!hz.session_anchor_found)?'warn':(hz.full_error?'err':(hz.gl_on_compute?'ok':'warn'));
+        var hzText=(trusted?'本工具箱启动':'⚠ 非本工具箱启动（仅供观察）')+' · '
+                   +(hz.session_anchor_found?'本次会话':'会话锚点未找到，仅供观察')
+                   +(hz.session_start?'（'+esc(hz.session_start)+'）':'')
+                   +' · '+(hz.has_gl?(hz.gl_on_compute?'GL 在算卡':'GL 不在算卡'):'GL 未落点')
+                   +(hz.full_error?' · ⚠ 会话内有 FULL 错误':' · 会话内未见 FULL');
+        h+='<div class="srow"><span class="k">当前会话实时状态</span><span class="v '+hzCls+'" title="'+esc(hz.human||'')+'">'+esc(hzText)+'</span></div>';
+        if(hz.full_error && (hz.full_evidence||[]).length){
+          h+='<div class="srow"><span class="k">FULL 日志依据</span><span class="v err">'+esc(hz.full_evidence[0])+'</span></div>';
+        }
+      }else{
+        h+='<div class="srow"><span class="k">当前会话实时状态</span><span class="v off">达芬奇未运行 —— 无当前会话</span></div>';
+      }
       box.innerHTML=h;
     }catch(err){logLine('环境状态渲染失败：'+err,'err');}
   };
@@ -694,7 +1131,27 @@ kbd{padding:2px 6px;border:1px solid var(--border-strong);border-radius:4px;back
     var lic=o.license||{};
     var licText=lic.studio_confirmed?'Studio · 已实锤':(lic.edition==='Studio'?'Studio · 弱判':'免费版 / 未确认');
     h+=row('达芬奇授权',licText,lic.studio_confirmed?'ok':(lic.edition==='Studio'?'warn':'err'));
-    h+=row('NVIDIA 算卡',(o.compute_gpu||[]).some(function(g){return g.is_compute;})?'已识别':'未识别',(o.compute_gpu||[]).some(function(g){return g.is_compute;})?'ok':'err');
+    // 2026-12-11 用户要求：主页环境检测直接看清 显示卡 / 计算卡 / ICD（与检测中心同一份 DetectReport）
+    var dispNames=(o.display_gpus||[]).map(function(g){return g.name;}).filter(Boolean).join(' / ')||'未检测到';
+    var compNames=(o.compute_gpu||[]).filter(function(g){return g.is_compute;}).map(function(g){return g.name;}).filter(Boolean).join(' / ')||'未检测到';
+    var hasComp=(o.compute_gpu||[]).some(function(g){return g.is_compute;});
+    h+=row('显示卡',dispNames,(o.display_gpus||[]).length?'ok':'err');
+    h+=row('计算卡',compNames,hasComp?'ok':'err');
+    // ICD：写在哪块卡上 + 指向哪个驱动 + 是否 NVIDIA + 文件是否存在。
+    // points_to_nvidia / icd_exists 由 Core 判定（单一真相），前端只呈现。
+    var icds=o.icd||[];
+    var icdTxt, icdCls;
+    if(!icds.length){ icdTxt='未读取到 ICD 信息'; icdCls='warn'; }
+    else {
+      icdTxt=icds.map(function(e){
+        var short=(e.icd_path||'').split('\\').pop()||'(空)';
+        var state=e.is_empty?'未设置':(e.points_to_nvidia?(e.icd_exists?'→ NVIDIA 驱动':'→ NVIDIA 驱动(文件缺失)'):'→ 非 NVIDIA');
+        return (e.name||e.class_key||'?')+' '+state+' ['+short+']';
+      }).join(' ｜ ');
+      icdCls=icds.some(function(e){return e.points_to_nvidia&&e.icd_exists;})?'ok':
+             (icds.some(function(e){return !e.is_empty;})?'warn':'err');
+    }
+    h+=row('OpenGL ICD',icdTxt,icdCls);
     h+=devRow('MTT VDD',hasMttDev,enMtt,mtt);
     h+=devRow('Zako 驱动',hasZakoDev,enZako,zako);
     // 虚拟屏来源：谁在真正出屏（count>0 的那块），一眼看清是 VDD 还是 Zako。
@@ -793,13 +1250,14 @@ kbd{padding:2px 6px;border:1px solid var(--border-strong);border-radius:4px;back
     var t=e.target.closest?e.target.closest('.tab'):null;
     if(t)switchTab(t.getAttribute('data-tab'));
   });
-  document.getElementById('detectBack').onclick=function(){show('pageMain');};
+  // 2026-12-09：二级页返回统一回「更多工具」，不跳主页（主页 → 更多工具 → 二级页 三级层级）
+  document.getElementById('detectBack').onclick=function(){show(tools);};
   document.getElementById('detectRefresh').onclick=function(){send('detect.status');};
   document.getElementById('detectCopy').onclick=function(){
     var txt=detectData?('=== 检测中心 ===\n'+JSON.stringify(detectData,null,2)):'（无检测数据）';
     copyText(txt,this);
   };
-  document.getElementById('launchBack').onclick=function(){show('pageMain');};
+  document.getElementById('launchBack').onclick=function(){show(tools);};
   document.getElementById('openDetect').onclick=function(){send('detect.status');};
   function copyText(text,btn){
     var ta=document.createElement('textarea');ta.value=text;ta.style.position='fixed';ta.style.opacity='0';
@@ -880,10 +1338,18 @@ kbd{padding:2px 6px;border:1px solid var(--border-strong);border-radius:4px;back
     catch(e){copyBtn.textContent='复制失败';setTimeout(function(){copyBtn.textContent='复制日志';},1500);}
     document.body.removeChild(ta);
   };
+  document.getElementById('homeAdvanced').onclick=function(){show(main)};
+  document.getElementById('backHome').onclick=function(){show(home)};
+  // 解锁后才显示新主页；未注入/未解锁一律旧主页。
+  // 抽成函数供 C# 在注入 __unlocked 后调用（注入时机晚于本段初始化，不能只在初始化判一次）。
+  window.__wbhApplyUnlock=function(){
+    if(window.__unlocked===true){show(home);}else{show(main);}
+  };
+  window.__wbhApplyUnlock();
   document.getElementById('moreBtn').onclick=function(){show(tools)};
   document.getElementById('toolsBack').onclick=function(){show(main)};
   document.getElementById('aboutLink').onclick=function(){show(about)};
-  document.getElementById('aboutBack').onclick=function(){show(main)};
+  document.getElementById('aboutBack').onclick=function(){show(tools)};
   document.getElementById('feedbackLink').onclick=function(){show(about)};
   document.getElementById('feedbackBtn').onclick=function(){window.open('https://github.com/difaandailisi/new-net8-davinci-nvidia-compute-toolbox/issues','_blank')};
   // 事件委托：按钮是动态生成的，用委托统一处理

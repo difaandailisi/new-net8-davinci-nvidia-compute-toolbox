@@ -109,6 +109,43 @@ public partial class MainWindow : Window
                         UseShellExecute = true,
                     };
                     System.Diagnostics.Process.Start(psi);
+                    // 2026-12-11 访问解锁：确实打开成功后才记，打开失败不记。
+                    // 严格匹配两个具体资源；短链 b23.tv/VC58Sl3 与长链 space.bilibili.com/629073869 都认。
+                    string norm = url.ToLowerInvariant();
+                    if (norm.StartsWith("https://space.bilibili.com/629073869")
+                        || norm.StartsWith("https://b23.tv/vc58sl3"))
+                    {
+                        Wbh.Core.State.WbhState.Write(Wbh.Core.State.WbhState.UnlockAuthor,
+                            DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+                        LiveLogSink?.Invoke("[解锁] 已记录访问作者 B站，新主页解锁进度 1/2");
+                    }
+                    else if (norm.StartsWith("https://github.com/difaandailisi/new-net8-davinci-nvidia-compute-toolbox"))
+                    {
+                        Wbh.Core.State.WbhState.Write(Wbh.Core.State.WbhState.UnlockRepo,
+                            DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+                        LiveLogSink?.Invoke("[解锁] 已记录访问 GitHub 仓库，新主页解锁进度 2/2");
+                    }
+                    // 刚完成 2/2 时立刻通知前端切新主页，不必等下次启动。
+                    // 背景图也一并即时注入（同一套 data URL），本次会话就能看到图。
+                    if (Wbh.Core.State.WbhState.Exists(Wbh.Core.State.WbhState.UnlockAuthor)
+                        && Wbh.Core.State.WbhState.Exists(Wbh.Core.State.WbhState.UnlockRepo))
+                    {
+                        string[] bgs = LoadBackgroundDataUrls();
+                        string bgExpr = bgs.Length > 0
+                            ? "window.__bgImages=" + JsonSerializer.Serialize(bgs) + ";"
+                            : "";
+                        Dispatcher.Invoke(() =>
+                        {
+                            try
+                            {
+                                Web.ExecuteScriptAsync(bgExpr + "window.__unlocked=true;"
+                                    + "if(window.__wbhApplyUnlock)window.__wbhApplyUnlock();"
+                                    + "if(window.__wbhReloadBg)window.__wbhReloadBg();");
+                            }
+                            catch { }
+                        });
+                        LiveLogSink?.Invoke("[解锁] 新主页已激活，背景图已加载");
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -167,18 +204,84 @@ public partial class MainWindow : Window
                     }
                     catch { }
                 };
-                html = html.Replace("<script>", "<script>" + logoJs, StringComparison.Ordinal);
+                InjectBeforeFirstScript(ref html, logoJs);
+            }
+
+            // 2026-12-11 新主页背景图：NavigateToString 是 about:blank 源，JS 里的相对路径
+            // bg/bgN.png 加载不了（用户实测真机没图）。和 logo 一样转 data URL 注入。
+            // 只在解锁时注入（未解锁显示旧主页，不需要图）。
+            bool unlockedNow = Wbh.Core.State.WbhState.Exists(Wbh.Core.State.WbhState.UnlockAuthor)
+                               && Wbh.Core.State.WbhState.Exists(Wbh.Core.State.WbhState.UnlockRepo);
+            // 2026-12-11 03:09 修"先闪旧页再跳新页"：解锁标志必须在页面初始化前就注入。
+            // 原来只在 ready(306 行)注入，页面加载时 __unlocked=undefined → 先显示旧主页，
+            // 注入后才切新主页，肉眼看到闪烁。这里提前写进 HTML，页面一加载就是正确页。
+            InjectBeforeFirstScript(ref html,
+                "window.__unlocked=" + (unlockedNow ? "true" : "false") + ";");
+            if (unlockedNow)
+            {
+                string[] bgUrls = LoadBackgroundDataUrls();
+                if (bgUrls.Length > 0)
+                {
+                    string bgJs = "window.__bgImages=" + JsonSerializer.Serialize(bgUrls) + ";";
+                    InjectBeforeFirstScript(ref html, bgJs);
+                }
             }
             Web.CoreWebView2.NavigateToString(html);
         }
         catch (Exception ex)
         {
+            // 2026-12-11：把完整堆栈落盘，真机再崩时精确定位到行，不再靠猜。
+            try
+            {
+                string logDir = Wbh.Core.State.WbhState.StateDir;
+                Directory.CreateDirectory(logDir);
+                string logFile = Path.Combine(logDir, "webview2-init-error.log");
+                File.AppendAllText(logFile,
+                    "===== WebView2 初始化失败 " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " =====\n"
+                    + ex.ToString() + "\n\n");
+            }
+            catch { /* 日志失败不能影响提示 */ }
             MessageBox.Show(
                 "WebView2 初始化失败：" + ex.Message +
-                "\n\n本工具依赖 WebView2 Runtime。请确认已安装 Microsoft Edge WebView2 Runtime，或用全新 Edge 修复。",
+                "\n\n本工具依赖 WebView2 Runtime。请确认已安装 Microsoft Edge WebView2 Runtime，或用全新 Edge 修复。" +
+                "\n\n详细堆栈已写入 %APPDATA%\\wbh\\state\\webview2-init-error.log",
                 "工具箱", MessageBoxButton.OK, MessageBoxImage.Error);
             Close();
         }
+    }
+
+    /// <summary>
+    /// 只在第一个 &lt;script&gt; 前注入一段 JS（一次，不重复）。
+    /// 2026-12-11 修真机没图：原来用 html.Replace 会把 8MB base64 注入到全部 2 个 script
+    /// （共 16MB），NavigateToString 超长被截断 → 真机没图。改成只插一次。
+    /// 注入点必须在背景 JS（第一个 script）之前，才能让 __bgImages 在选图时已定义。
+    /// </summary>
+    private static void InjectBeforeFirstScript(ref string html, string js)
+    {
+        const string tag = "<script>";
+        int idx = html.IndexOf(tag, StringComparison.Ordinal);
+        if (idx < 0) return;   // 页面无 script，放弃注入（不应发生）
+        // 必须插在 <script> 标签"内部"（idx+tag.Length 之后），
+        // 不是标签之前。否则会形成 js<script>原内容 的嵌套 → JS 语法错误 → 背景脚本整体失效。
+        html = html.Insert(idx + tag.Length, js);
+    }
+
+    /// <summary>
+    /// 背景图 URL：用 WebView2 已映射的虚主机名 toolbox.local 指向 toolbox\bg\，
+    /// 由 WebView2 自己去读文件，不再把 base64 塞进 NavigateToString。
+    /// 2026-12-11 真机崩溃教训：把 1.6MB base64 注入 HTML 再 NavigateToString，
+    /// WebView2 抛 "Value does not fall within the expected range" 直接起不来。
+    /// 虚主机名映射在 MainWindow 初始化里已建立，Standard 做法，短字符串零风险。
+    /// </summary>
+    private static string[] LoadBackgroundDataUrls()
+    {
+        // 用压缩后的 .jpg，加载更快；虚主机名映射到 toolbox 目录。
+        return new[]
+        {
+            "http://toolbox.local/bg/bg1.jpg",
+            "http://toolbox.local/bg/bg2.jpg",
+            "http://toolbox.local/bg/bg3.jpg",
+        };
     }
 
     private void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -199,6 +302,16 @@ public partial class MainWindow : Window
         {
             if (_catalogInjected) return;
             _catalogInjected = true;
+
+            // 注入解锁标志：两个链接都访问过才显示新主页（判据存 WbhState，不验星）。
+            bool unlocked = Wbh.Core.State.WbhState.Exists(Wbh.Core.State.WbhState.UnlockAuthor)
+                            && Wbh.Core.State.WbhState.Exists(Wbh.Core.State.WbhState.UnlockRepo);
+            try
+            {
+                Web.ExecuteScriptAsync("window.__unlocked=" + (unlocked ? "true" : "false")
+                    + ";if(window.__wbhApplyUnlock)window.__wbhApplyUnlock();");
+            }
+            catch { /* 页面可能还在加载，忽略 */ }
 
             // 注入唯一动作清单，页面据此生成按钮（HTML 不硬编码）
             string catalogJson = ActionCatalog.ToJson();

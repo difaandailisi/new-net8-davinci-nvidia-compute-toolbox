@@ -64,7 +64,7 @@ public static class ActionCatalog
     public static IReadOnlyList<ActionGroup> Groups { get; } = new[]
     {
         new ActionGroup("launch", "启动达芬奇", "一键直达 / 其他模式"),
-        new ActionGroup("headless", "无头串流", "按虚拟屏来源分五条路 / zako·mtt·通用 可执行"),
+        new ActionGroup("headless", "无头串流", "按虚拟屏来源分两条路 / zako·mtt 可执行"),
         new ActionGroup("detect", "检测与诊断", "状态 / 诊断 / 更新 / 历史"),
         new ActionGroup("display", "虚拟屏与 Zako 控制", "开关 / 绑卡 / 安装驱动"),
         new ActionGroup("fine", "虚拟屏 · 精细控制", "VDD / Zako 分开操作，不自动选目标"),
@@ -84,23 +84,15 @@ public static class ActionCatalog
         // 「等主界面就绪才恢复物理屏」是所有模式共有的，不能写成某一项独有。
         new ActionItem("launch.normal", "launch", "普通启动", "检测到串流就自动取消，不打断串流；无论成败都自动清虚拟屏"),
         new ActionItem("launch.comfort", "launch", "省心启动", "串流中也能启动；无论成败都保留虚拟屏不清，适合多轮/串流"),
-        new ActionItem("launch.preview", "launch", "黑屏提示预览", "只预览提示，不碰屏幕和 Resolve"),
         new ActionItem("launch.headless", "launch", "以 qiin2333 版 sunshine 的 zako 无头显卡串流", "改版 Sunshine + Zako VDD 的无头串流启动（主页快捷入口）"),
-        new ActionItem("launch.wizard", "launch", "启动前检查", "先检测硬件/算卡/推荐路线，再按全自动启动（与普通全自动结果相同，仅多显示检查信息）"),
 
-        // 2b) 无头串流大标签：四条路，前两条可执行，后两条告知型（只写日志，不真适配）
+        // 2b) 无头串流大标签：两条路（2026-12-11 用户拍板删 UU/荣耀/通用串流三个入口）
         // 2026-12-08 用户拍板 A：无头启动免二次确认，与 launch.headless 一致。
         // 原因：无头区同时存在 launch.headless（免确认）和 headless.mtt/zako（原需确认），
         // 用户分不清点哪个，且两次点击常超 15 秒确认窗口 → 反复卡在"第 1 次点击"。
         // 黑屏 5 秒倒计时提示保留（那是提示，不是确认）；点一下直接执行。
-        new ActionItem("headless.zako", "headless", "以 qiin2333 版 sunshine 的 zako 无头显卡串流", "可执行：改版 Sunshine + Zako VDD（本工具箱已适配） · 点一下直接启动", "", false),
-        new ActionItem("headless.mtt", "headless", "以原版 sunshine 的 mtt vdd 无头显卡串流", "可执行：官方原版 Sunshine + MTT VDD（本工具箱已适配） · 点一下直接启动", "", false),
-        new ActionItem("headless.uu", "headless", "以网易 uu 远程串流无头显卡的串流", "告知型：因网易 UU 未开通 VIP，此模式暂未适配；达芬奇可自行手动开启", "告知"),
-        new ActionItem("headless.honor", "headless", "以荣耀智慧互联虚拟屏的无头显卡串流", "告知型：因荣耀官方长期未更新，此模式不予适配", "告知"),
-        // 2026-12-08 实现（A-D 已拍板）：不绑定 UU/荣耀/Sunshine 任一厂商。
-        // 打分制选虚拟屏 → 复检三项全过 → 禁亮机卡 → /external 独占 → 启动 → 项目管理器后 10 秒恢复亮机卡 → 清屏。
-        // 2026-12-08 14:06 用户拍板：点一次就执行（与 zako/mtt 免确认一致），改 NeedConfirm=false。
-        new ActionItem("headless.generic", "headless", "通用虚拟显示器串流模式", "打分制选屏·禁亮机卡+/external独占·项目管理器后归还物理屏并清屏 · 需管理员", "", false),
+        new ActionItem("headless.zako", "headless", "以 qiin2333 版 sunshine 的 zako 无头显卡串流", "可执行：改版 Sunshine + Zako VDD · <b>启动后不清屏</b>，虚拟屏留给串流 · <b style=\"color:var(--warn)\">串流中会被安全门拦下，不主动断流</b>，需先手动停流 · 点一下直接启动", "", false),
+        new ActionItem("headless.mtt", "headless", "以原版 sunshine 的 mtt vdd 无头显卡串流", "可执行：原版 Sunshine + MTT VDD · <b>启动后不清屏</b>，虚拟屏留给串流 · <b style=\"color:var(--warn)\">串流中会被安全门拦下，不主动断流</b>，需先手动停流 · 点一下直接启动", "", false),
 
         // 3) 检测与诊断
         new ActionItem("detect.status", "detect", "环境检测", "四项结论：能不能用 / 缺什么 / count / 绑卡", "只读"),
@@ -150,14 +142,27 @@ public static class ActionCatalog
         new ActionItem("physical.disable.compute", "physical", "禁用算卡", "关闭算力卡 · 达芬奇运行中拒绝 · 失败自动回滚", "", true),
 
         // 5) 紧急守卫（开/关）
-        new ActionItem("guard.on", "guard", "开启紧急守卫", "Ctrl+Shift+Alt+Q 热键监听"),
+        new ActionItem("guard.on", "guard", "开启紧急守卫", "Ctrl+Shift+Alt+X 热键监听"),
         new ActionItem("guard.off", "guard", "关闭紧急守卫", "发送停止标志，守卫体面退出"),
         new ActionItem("guard.stream.on", "guard", "进入串流模式", "置位后任何清理/守卫都不碰 Zako", "", true),
-        new ActionItem("guard.stream.off", "guard", "退出串流模式", "清保护标志，恢复 Zako 默认清理", "", true),
+        new ActionItem("guard.stream.off", "guard", "退出所有串流", "停 Sunshine 会话（本机 token）· UU/荣耀无接口仅提示手动断 · 无条件全禁四类虚拟屏 · 清本工具串流标签", "", true),
 
         // 6) 清理与恢复
         new ActionItem("clean.stuck", "clean", "一键清残留", "卡死/重启后虚拟屏被占用，恢复默认", "", true),
         new ActionItem("clean.traces", "clean", "清理痕迹", "恢复默认配置，说明改了哪些", "", true),
+        // 2026-12-09 用户拍板：一键全禁/恢复所有虚拟屏（含 UU/Honor），不杀达芬奇、不动驱动包、可逆。
+        new ActionItem("clean.disable.all", "clean", "全禁虚拟屏", "禁用所有虚拟屏设备实例（Zako/MTT/UU/Honor），不杀达芬奇、不动驱动包；再按一次或点恢复还原", "", true),
+        new ActionItem("clean.restore.all", "clean", "恢复虚拟屏", "按全禁时的记录还原虚拟屏设备实例；没禁过则无需恢复", "", true),
+
+        // 2026-12-11 新主页三个项目（一键启动 / 恢复 ICD / 启动 LCD 工具）。
+        // group=home 是专用隐藏组：Groups 列表里没有它 → 旧主页主按钮区和「更多工具」都不会渲染，
+        // 只由新主页的硬编码按钮（data-act=xxx）触发。Execute / CLI 按 id 调用，不受分组影响。
+        // 2026-12-11 02:33 用户指出这三个在新旧主页重复出现 → 从 clean/launch 组移入 home。
+        // 2026-12-11 03:15 用户明确：一键启动就该一点即走，不要二次确认（用户不会点第二次）。
+        // NeedConfirm=false → C# confirmed=true 直接执行。ICD 注册后保持，不自动还原。
+        new ActionItem("launch.quick", "home", "一键启动", "路线 A：只注册 ICD + 启动达芬奇；一点即走，零虚拟屏/黑屏/切屏；ICD 注册后保持，恢复用「恢复 ICD」", "推荐", false),
+        new ActionItem("icd.recover", "home", "恢复 ICD", "回滚到最近备份 / 恢复原厂显示卡 ICD（含死路径体检）", "", true),
+        new ActionItem("lcd.launch", "home", "启动 LCD 工具", "打开独立的「达芬奇计算卡 ICD 选择显卡版」BAT（会弹 UAC）", "", true),
 
         // 0) 软件 / 退出
         new ActionItem("system.exit", "system", "退出", "关闭工具箱"),
@@ -172,8 +177,11 @@ public static class ActionCatalog
         string notice = timing is not null && timing.MeasuredSeconds > 0
             ? $"⚠ 物理屏会黑屏约 {Math.Max(10, (int)Math.Round(timing.MeasuredSeconds) - 10)}~{(int)Math.Round(timing.MeasuredSeconds) + 20} 秒（本机实测 {(int)Math.Round(timing.MeasuredSeconds)} 秒），请勿关机"
             : "⚠ 物理屏会短暂黑屏（首次约 1~2 分钟，脚本会实测记住），请勿关机";
+        // 2026-12-09：通用串流模式按成功路线不切屏（禁卡+绑卡后直接启动），
+        // 不该显示"物理屏会黑屏约 N 秒"的警告——它已经在 Desc 里说明"会关闭物理亮机卡"。
+        // 其余启动模式照旧追加黑屏提示。
         var items = All.Select(it =>
-            it.Group == "launch" && it.Id != "launch.preview"
+            it.Group == "launch"
                 ? it with { Desc = it.Desc + " · " + notice }
                 : it).ToList();
 
@@ -200,58 +208,29 @@ public static class ActionCatalog
         switch (id)
         {
             // ---- 启动（全部走同一个 LaunchFlow，参数区分）----
+            // 2026-12-11 新主页「一键启动」：路线 A，只改 ICD + 启动，绝不碰屏。
+            case "launch.quick":
+                return LaunchQuick(confirmed, result);
+
             case "launch.auto":
-                return Launch("Auto", confirmed, prefer);
+                // 2026-12-09 B 方案加固：只给「全自动」这一个入口打开，其余入口一律不传（默认 false）。
+                // 2026-12-10 同样策略加 ICD 路由：先只给全自动开，CLI 实测通过再推广到其余三项。
+                return Launch("Auto", confirmed, prefer, autoHardening: true, icdRouting: true);
+            // 2026-12-10 19:39：ICD 新核心推广到所有"真会启动达芬奇"的入口。
+            // 全部只加前置门禁，流程一个字不改（用户要求原汁原味：黑屏/虚拟屏/切屏全保留）。
             case "launch.normal":
-                return Launch("Normal", confirmed, prefer);
+                return Launch("Normal", confirmed, prefer, icdRouting: true);
             case "launch.comfort":
-                return Launch("AutoClean", confirmed, prefer);
-            case "launch.preview":
-                return Launch("Preview", confirmed, prefer);
+                return Launch("AutoClean", confirmed, prefer, icdRouting: true);
             case "launch.headless":
-                return Launch("Headless", confirmed, prefer);
+                return Launch("Headless", confirmed, prefer, icdRouting: true);
 
-            // ---- 无头串流大标签：四条路 ----
+            // ---- 无头串流大标签：两条路（2026-12-11 删 UU/荣耀/通用串流三个入口）----
             case "headless.zako":
-                return Launch("Headless", confirmed, "Zako");
+                return Launch("Headless", confirmed, "Zako", icdRouting: true);
             case "headless.mtt":
-                return Launch("Headless", confirmed, "MTT");
-            case "headless.uu":
-                // 告知型：只写日志，不真适配（无 UU 源码，不知道它怎么开屏/绑卡）
-                Line("以网易 UU 远程串流无头显卡的串流");
-                Line("因网易 UU 未开通 VIP，此模式暂未适配；达芬奇可自行手动开启。");
-                result.Ok = true;
-                result.Message = "告知：网易 UU 模式暂未适配，达芬奇可自行手动开启。";
-                return result;
-            case "headless.honor":
-                // 告知型：只写日志，不真适配（荣耀长期未更新，且禁其驱动会卡死）
-                Line("以荣耀智慧互联虚拟屏的无头显卡串流");
-                Line("因荣耀官方长期未更新，此模式不予适配。");
-                result.Ok = true;
-                result.Message = "告知：荣耀官方长期未更新，此模式不予适配。";
-                return result;
-            case "headless.generic":
-                // 2026-12-08 实现（A-D 已拍板）：复用全自动流程 + GenericStream 差异层。
-                // A=打分制选路线（prefer 空）；B=非管理员在 LaunchCore 前置拒绝；
-                // C=项目管理器后 10 秒先恢复亮机卡再清屏；D=复检三项全过。
-                // 2026-12-08 14:06 用户拍板：点一次就执行，NeedConfirm=false（见清单）。
-                Line("通用虚拟显示器串流模式：打分制选虚拟屏 → 复检 → 禁亮机卡 → /external 独占 → 启动 → 归还物理屏+恢复亮机卡 → 清屏");
-                return Launch("Auto", confirmed, "", generic: true);
+                return Launch("Headless", confirmed, "MTT", icdRouting: true);
 
-            case "launch.wizard":
-                // 向导是参数收集层：先把当前机器能确定的参数收集好，再转交 LaunchFlow
-                DetectReport wr = DetectCore.Status();
-                string wizardPrefer = string.IsNullOrEmpty(prefer) ? GuessPrefer(wr) : prefer;
-                Line("启动前检查：硬件结构 = " + (wr.Topology.Ready ? "双显卡 OK" : "不满足"));
-                Line("启动前检查：算卡 = " + (wr.ComputeGpu.FirstOrDefault(g => g.IsCompute)?.Name ?? "无"));
-                Line("启动前检查：推荐虚拟屏 = " + wizardPrefer + "（本项只多这几行检查，后续流程与全自动完全相同）");
-                ActionResult wizardRun = Launch("Auto", confirmed, wizardPrefer);
-                result.Lines.AddRange(wizardRun.Lines);
-                result.Ok = wizardRun.Ok;
-                result.Message = "向导：" + wizardRun.Message;
-                result.View = wizardRun.View;           // 继承启动过程页
-                result.DataJson = wizardRun.DataJson;
-                return result;
 
             // ---- 检测与诊断（DetectCore / CleanCore.History）----
             // 检测中心页：四个入口共用一次取数，只是默认标签不同。
@@ -364,7 +343,7 @@ public static class ActionCatalog
                             CreateNoWindow = true,
                             WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden,
                         });
-                        result.Message = "紧急守卫已启动（Ctrl+Shift+Alt+Q 恢复物理屏）";
+                        result.Message = "紧急守卫已启动（Ctrl+Shift+Alt+X 恢复物理屏）";
                         result.Lines.Add(result.Message);
                     }
                     else
@@ -402,10 +381,13 @@ public static class ActionCatalog
             }
             case "guard.stream.off":
             {
-                if (!confirmed) return NeedConfirm(result, "退出串流模式");
-                GuardResult g = GuardCore.SetStreamMode(false);
+                if (!confirmed) return NeedConfirm(result, "退出所有串流 + 全禁虚拟屏（高副作用）");
+                // 2026-12-09 用户拍板：不再是只清我们自己的标签，而是真退出所有可控串流。
+                // Sunshine token 停会话；UU/荣耀无接口只提示手动；无条件全禁四类虚拟屏；最后清标签。
+                GuardResult g = GuardCore.ExitAllStreaming();
                 result.Ok = g.Ok;
                 result.Message = g.Message;
+                result.Lines.AddRange(g.Steps);
                 Line(result.Message);
                 return result;
             }
@@ -429,6 +411,33 @@ public static class ActionCatalog
                 result.Lines.AddRange(c.Steps);
                 return result;
             }
+            case "clean.disable.all":
+            {
+                if (!confirmed) return NeedConfirm(result, "全禁虚拟屏（不杀达芬奇）");
+                CleanResult c = VirtualDisplaySwitch.DisableAll();
+                result.Ok = c.Ok;
+                result.Message = c.Message;
+                result.Lines.AddRange(c.Steps);
+                return result;
+            }
+            case "clean.restore.all":
+            {
+                if (!confirmed) return NeedConfirm(result, "恢复虚拟屏");
+                CleanResult c = VirtualDisplaySwitch.RestoreAll();
+                result.Ok = c.Ok;
+                result.Message = c.Message;
+                result.Lines.AddRange(c.Steps);
+                return result;
+            }
+
+            // ---- 新主页项目：恢复 ICD / 启动 LCD 工具（2026-12-11）----
+            case "icd.recover":
+                if (!confirmed) return NeedConfirm(result, "恢复 ICD（回滚备份 / 还原原厂）");
+                return RecoverIcd(result);
+
+            case "lcd.launch":
+                // 启动外部 BAT 自带 UAC 自提权，不额外要二次确认（确认框由 BAT 自己负责）
+                return LaunchLcdBat(result);
 
             // ---- 退出 ----
             case "system.exit":
@@ -483,7 +492,138 @@ public static class ActionCatalog
         return result;
     }
 
-    private static ActionResult Launch(string mode, bool confirmed, string prefer, bool generic = false)
+    /// <summary>
+    /// 新主页「一点即走」= 路线 A：IcdSession.Begin 改 ICD + 门禁 + 保持，有 Resolve 就直接启动。
+    /// 2026-12-11 03:15 按用户明确要求修正两点（之前是我自作主张加的）：
+    ///   ① 不要二次确认——用户不会点第二次，NeedConfirm 已改 false；
+    ///   ② ICD 注册后保持，不盯 PID 退出还原——用户要的是"帮他注册好，以后直接开达芬奇就能用"。
+    ///      还原只能由用户手动点「恢复 ICD」，不自动做。
+    /// 全程不碰 DisplayCore / 虚拟屏，这是与 launch.auto 的本质区别。
+    /// </summary>
+    private static ActionResult LaunchQuick(bool confirmed, ActionResult result)
+    {
+        var begin = Wbh.Core.Route.IcdSession.Begin(go: true, dryRun: false);
+        result.Lines.Add(begin.Report());
+        if (!begin.Ok)
+        {
+            result.Ok = false;
+            result.Message = "ICD 注册失败：" + begin.Message;
+            return result;
+        }
+
+        var resolves = Wbh.Core.Detect.ConfigFinder.FindResolveExe();
+        if (resolves.Count == 0)
+        {
+            // 用户明确要求：没达芬奇也算完成——ICD 已经注册并保持，装好后直接能启动。
+            result.Ok = true;
+            result.Message = "ICD 已注册并指向计算卡；未检测到达芬奇，跳过启动。"
+                             + "装好达芬奇后直接启动即可；如需还原请用「恢复 ICD」。";
+            return result;
+        }
+
+        string exe = resolves[0];
+        try
+        {
+            using var proc = System.Diagnostics.Process.Start(
+                new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true });
+            int pid = proc?.Id ?? 0;
+            result.Lines.Add($"已启动达芬奇：{exe}（PID={pid}，未切屏、未建虚拟屏）");
+
+            // 2026-12-11 03:15：不再起后台守望还原 ICD。用户要的是注册后保持，
+            // 以后直接开达芬奇就能用；要还原得用户自己点「恢复 ICD」。
+            result.Ok = true;
+            result.Message = "ICD 已注册指向计算卡并保持，达芬奇已启动（零虚拟屏 / 零黑屏 / 零切屏）；"
+                             + "以后直接开达芬奇即可，恢复原厂请点「恢复 ICD」。";
+        }
+        catch (Exception ex)
+        {
+            result.Ok = false;
+            result.Message = "启动达芬奇失败：" + ex.Message + "（ICD 已注册，可用「恢复 ICD」还原）";
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// 恢复 ICD：直接调 IcdApplier.Recover()（唯一实现，含回滚备份 / 还原原厂 / 死路径体检）。
+    /// 这里只做结果装配，不复制任何注册表判据。State 是稳定标识，不用 Message 判断。
+    /// </summary>
+    private static ActionResult RecoverIcd(ActionResult result)
+    {
+        var rec = Wbh.Core.Route.IcdApplier.Recover(dryRun: false);
+        result.Ok = rec.Ok;
+        result.Message = rec.Message;
+        result.Lines.Add("状态：" + rec.State);
+        result.Lines.AddRange(rec.Log);
+        return result;
+    }
+
+    /// <summary>
+    /// 启动独立的 LCD BAT。路径解析与“文件是否存在”都收进 ResolveLcdBat（可离线正反验证），
+    /// 这里只负责启动与结果装配。BAT 自带 UAC 自提权，用 ShellExecute 交给系统。
+    /// </summary>
+    private static ActionResult LaunchLcdBat(ActionResult result)
+    {
+        string? bat = ResolveLcdBat();
+        if (bat is null || !File.Exists(bat))
+        {
+            result.Ok = false;
+            result.Message = "找不到 LCD 工具 BAT：" + (bat ?? "（路径未解析）")
+                             + "，请把 lcd-all.bat 放到 tools\\dev\\lcd-bat\\ 下。";
+            result.Lines.Add(result.Message);
+            return result;
+        }
+
+        try
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo(bat)
+            {
+                UseShellExecute = true,
+                WorkingDirectory = Path.GetDirectoryName(bat) ?? AppContext.BaseDirectory,
+                Verb = "runas", // BAT 自带 fltmc 提权；这里也显式 runas，双保险弹一次 UAC
+            };
+            System.Diagnostics.Process.Start(psi);
+            result.Ok = true;
+            result.Message = "已启动 LCD 工具：" + bat + "（请在弹出的窗口里选择计算卡与显示卡）";
+            result.Lines.Add(result.Message);
+        }
+        catch (Exception ex)
+        {
+            result.Ok = false;
+            result.Message = "启动 LCD 工具失败：" + ex.Message;
+            result.Lines.Add(result.Message);
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// 解析 LCD BAT 的绝对路径。依次找：
+    ///   AppContext.BaseDirectory\\tools\\dev\\lcd-bat\\lcd-all.bat（交付布局）
+    ///   源码目录 tools\\dev\\lcd-bat\\lcd-all.bat（开发态，从 exe 向上最多 6 级找项目根）
+    /// 返回第一个存在的；都不存在返回 null（不写死盘符）。
+    /// </summary>
+    public static string? ResolveLcdBat()
+    {
+        const string rel = "lcd-all.bat";
+        string baseDir = AppContext.BaseDirectory;
+        string[] candidates =
+        {
+            Path.Combine(baseDir, "tools", "dev", "lcd-bat", rel),
+            Path.Combine(baseDir, "lcd-all.bat"),
+        };
+        foreach (string c in candidates) if (File.Exists(c)) return c;
+
+        // 从 exe 目录向上找含 tools\dev\lcd-bat\lcd-all.bat 的项目根（最多 6 级）
+        var dir = new DirectoryInfo(baseDir);
+        for (int i = 0; i < 6 && dir is not null; i++, dir = dir.Parent)
+        {
+            string c = Path.Combine(dir.FullName, "tools", "dev", "lcd-bat", rel);
+            if (File.Exists(c)) return c;
+        }
+        return null;
+    }
+
+    private static ActionResult Launch(string mode, bool confirmed, string prefer, bool generic = false,
+                                       bool autoHardening = false, bool icdRouting = false)
     {
         var result = new ActionResult();
         var options = new LaunchOptions
@@ -491,6 +631,8 @@ public static class ActionCatalog
             Mode = mode,
             Prefer = prefer,
             GenericStream = generic,
+            AutoHardening = autoHardening,
+            IcdRouting = icdRouting,
         };
 
         // 预览模式无副作用，直接跑；其余必须确认
@@ -570,12 +712,13 @@ public static class ActionCatalog
         private readonly List<string> _lines;
         public ActionLaunchHooks(List<string> lines) => _lines = lines;
         public override void Log(string message) => _lines.Add(message);
-        public override void AutoClean(int delaySeconds)
+        public override CleanResult AutoClean(int delaySeconds)
         {
             _lines.Add($"[自动清屏] 缓冲 {delaySeconds} 秒后清虚拟屏");
             CleanResult c = CleanCore.ClearVirtual(delaySeconds: delaySeconds, apply: true);
             _lines.AddRange(c.Steps);
             _lines.Add("[自动清屏] " + c.Message);
+            return c;
         }
     }
 

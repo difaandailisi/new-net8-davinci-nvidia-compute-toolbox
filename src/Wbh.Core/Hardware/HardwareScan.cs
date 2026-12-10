@@ -20,6 +20,22 @@ public sealed record ActiveOutput(
     uint Height,
     uint Refresh);
 
+/// <summary>
+/// 一块在线屏（GDI 视角），带坐标与主屏标记。
+/// 2026-12-10 新增：之前只有 DescribeScreens() 的字符串版本，判据拿不到"谁是主屏"，
+/// 现在结构化出来，DescribeScreens 只负责格式化（一处实现，两个用途）。
+/// </summary>
+public sealed record ScreenInfo(
+    string DeviceName,
+    string DeviceString,
+    string DeviceId,
+    int Width,
+    int Height,
+    uint Refresh,
+    int PositionX,
+    int PositionY,
+    bool IsPrimary);
+
 /// <summary>WMI 辅助信息，只补状态与问题码，不参与拓扑判据。</summary>
 public sealed record WmiDeviceInfo(string Name, string PnpDeviceId, uint Problem, string Status);
 
@@ -35,6 +51,77 @@ public static class HardwareScan
     /// </summary>
     public const string VirtualAdapterPattern =
         "Virtual|VDD|Zako|IddCx|Mike|GameViewer|ToDesk|Sunlogin|AnyDesk|RustDesk|Honor|Miracast|Mirror";
+
+    /// <summary>
+    /// 在线屏清单（带坐标与主屏标记），只读。
+    ///
+    /// 2026-12-10 为什么要它：旧版成功那次与新版失败那次，达芬奇 GPUDetect 输出逐字相同
+    /// （V100=Main Display GPU、1 个 monitor 1920x1080 挂 V100、CUDA、Manual GPU 空），
+    /// 唯一差别只是 GL 落点。原来日志只记屏名+分辨率，缺「坐标」和「谁是主屏」，
+    /// 无法判断 /external 之后桌面原点 (0,0) 到底归谁 —— 而 GL 大概率跟 (0,0) 所属输出走。
+    /// 一处实现：LaunchCore 的切屏快照与 tools/dev/VddCtl screens 共用。
+    /// </summary>
+    public static string DescribeScreens()
+    {
+        var screens = EnumerateScreens();
+        if (screens.Count == 0) return "0 块（一块都没枚举到）";
+
+        var parts = new List<string>();
+        foreach (ScreenInfo s in screens)
+        {
+            parts.Add(s.DeviceString + "｜" + s.DeviceName + "｜" +
+                      s.Width + "x" + s.Height + "@" + s.Refresh +
+                      "｜坐标(" + s.PositionX + "," + s.PositionY + ")" +
+                      (s.IsPrimary ? "｜★主屏" : ""));
+        }
+        return parts.Count + " 块：" + string.Join("；", parts);
+    }
+
+    /// <summary>在线屏结构化清单（只读）。判据用它，别再自己拼 EnumDisplayDevices。</summary>
+    public static List<ScreenInfo> EnumerateScreens()
+    {
+        var list = new List<ScreenInfo>();
+        uint i = 0;
+        while (true)
+        {
+            var dd = new NativeHardware.DISPLAY_DEVICEW
+            {
+                cb = (uint)Marshal.SizeOf<NativeHardware.DISPLAY_DEVICEW>(),
+            };
+            if (!NativeHardware.EnumDisplayDevices(null, i, ref dd, 0)) break;
+            i++;
+            if ((dd.StateFlags & NativeHardware.DisplayDeviceActive) == 0) continue;
+
+            var dm = new NativeHardware.DEVMODEW
+            {
+                dmDeviceName = "",
+                dmFormName = "",
+                dmSize = (short)Marshal.SizeOf<NativeHardware.DEVMODEW>(),
+            };
+            if (!NativeHardware.EnumDisplaySettingsEx(
+                    dd.DeviceName, NativeHardware.EnumCurrentSettings, ref dm, 0)) continue;
+
+            list.Add(new ScreenInfo(
+                dd.DeviceName,
+                dd.DeviceString,
+                dd.DeviceID,
+                (int)dm.dmPelsWidth,
+                (int)dm.dmPelsHeight,
+                (uint)Math.Max(0, dm.dmDisplayFrequency),
+                (int)dm.dmPositionX,
+                (int)dm.dmPositionY,
+                (dd.StateFlags & 0x00000004) != 0));   // DISPLAY_DEVICE_PRIMARY_DEVICE
+        }
+        return list;
+    }
+
+    /// <summary>
+    /// 屏幕上是否有物理输出（非虚拟名）在线。清理前必须问一句：
+    /// 2026-12-10 教训 —— 物理屏还没回来就禁用虚拟设备，桌面会变成 0 块屏，
+    /// 用户点不了、看不见，只能重启电脑。
+    /// </summary>
+    public static bool HasPhysicalOutput() =>
+        EnumerateScreens().Any(s => s.Width > 0 && s.Height > 0 && !IsVirtualName(s.DeviceString));
 
     public static bool IsVirtualName(string name)
     {
@@ -123,8 +210,15 @@ public static class HardwareScan
         return "";
     }
 
-    /// <summary>从实例 ID 提取 VEN_xxxx&DEV_xxxx[&SUBSYS_xxxxxxxx] 硬件标识。</summary>
-    private static string HardwareKey(string instanceId)
+    /// <summary>
+    /// 从实例 ID 提取 VEN_xxxx&amp;DEV_xxxx[&amp;SUBSYS_xxxxxxxx] 硬件标识。
+    ///
+    /// 2026-12-10 改为 public：EnvFingerprint 要用它当「卡的身份」。
+    /// 这是全项目唯一一份硬件 ID 归一化实现，别在别处复制第二份。
+    /// 注意它**不含** PCI 位置段（形如 4&amp;2b8f9c0&amp;0&amp;0008），所以"同型号换插槽"认不出来——
+    /// 那种情况要靠 EnvFingerprint 的 PciLocation 一起判。
+    /// </summary>
+    public static string HardwareKey(string instanceId)
     {
         if (string.IsNullOrEmpty(instanceId)) return "";
         string upper = instanceId.ToUpperInvariant();

@@ -131,6 +131,57 @@ public static class DisplaySafety
     }
 
     /// <summary>
+    /// Sunshine 是否已完成"停流后的显示设备恢复"。
+    ///
+    /// 2026-12-08 22:52 实测（归档日志 sunshine.log00003）：
+    ///   03:13:17.356 Stopping streaming session（工具箱判"停流"的信号）
+    ///   03:13:17.578 正在恢复显示设备设置 (原因: 串流结束)
+    ///   03:13:17.768 显示设备配置已恢复  ← 显示拓扑真正稳定的时刻
+    /// 原等待门只认 stop 事件 + 固定等 3 秒，起点是"停流日志"而非"恢复完成"，
+    /// 属于盲等；本方法补上真信号，供通用模式等待门把盲等改成等真信号。
+    ///
+    /// 只读日志，不改任何判据；返回 (是否在停流后恢复完成, 详情, 恢复日志行号)。
+    /// 找不到/读不了 → false（保守：不当作已恢复）。
+    /// </summary>
+    public static (bool Restored, string Detail, int LineNo) DisplayRestored()
+    {
+        string? logPath = FindSunshineLog();
+        if (string.IsNullOrEmpty(logPath) || !File.Exists(logPath))
+            return (false, "找不到 Sunshine 日志", 0);
+
+        try
+        {
+            string[] lines;
+            using (var fs = new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            using (var reader = new StreamReader(fs, Encoding.UTF8, detectEncodingFromByteOrderMarks: true))
+            {
+                var all = new List<string>();
+                while (reader.ReadLine() is { } line) all.Add(line);
+                lines = all.ToArray();
+            }
+
+            // 扫全文，取最后一个"恢复完成"事件（最新状态为准）。
+            // 改版中文词 "显示设备配置已恢复"；原版英文可能是 "Display settings restored" /
+            // "Restoring display settings" —— 只认"完成"语义，不认"正在恢复"（起点不算完成）。
+            for (int i = lines.Length - 1; i >= 0; i--)
+            {
+                string line = lines[i];
+                bool done = line.Contains("显示设备配置已恢复", StringComparison.Ordinal)
+                         || line.Contains("Display settings restored", StringComparison.OrdinalIgnoreCase)
+                         || line.Contains("display device configuration restored", StringComparison.OrdinalIgnoreCase);
+                if (!done) continue;
+                string stamp = line.Length >= 22 ? line[1..Math.Min(24, line.Length)] : "";
+                return (true, $"显示恢复完成[{stamp}]", i + 1);
+            }
+            return (false, "日志中未找到显示恢复完成事件", 0);
+        }
+        catch
+        {
+            return (false, "Sunshine 日志读取失败", 0);
+        }
+    }
+
+    /// <summary>
     /// 当前是否有任何串流占用显示拓扑（Sunshine 日志会话 或 UU 虚拟屏出屏）。
     /// 通用串流模式等待门用：两个信号都可能抢 /external 独占，停任一个都不够，必须都停。
     /// </summary>

@@ -62,9 +62,94 @@ public static class DetectCore
         bool multiGpu = report.Topology.DisplayGpus.Count > 0 && report.ComputeGpu.Any(g => g.IsCompute);
         report.License = LicenseCore.Detect(report.Resolve, multiGpu);
 
+        // OpenGL 落点（2026-12-09）：用唯一判据 JudgeGl + 实测固化值，
+        // 主页状态与检测中心概览共用这一份，不各自读日志。
+        report.GlContext = GlContextSnapshot(report.Topology.ComputeGpus);
+        // 当前会话实时快照（2026-12-09）：与历史落点分开呈现，手动启动标注 observe-only。
+        report.Health = ResolveHealthCore.Snapshot(report.Topology.ComputeGpus);
+
         ApplyVerdict(report);
         BuildMissing(report);
         return report;
+    }
+
+    /// <summary>
+    /// GL 落点唯一判据：达芬奇日志解析出的设备名 + 本机算卡列表 → 是否落算卡 + 人话文案。
+    /// 2026-12-09 从 LaunchCore 私有方法提取到此处（判据进核心，GUI/CLI/启动流程共用一份）。
+    /// 判据沿用实测：算卡短名匹配；NVIDIA 且非 AMD/Intel 兜底。
+    /// </summary>
+    public static (bool OnCompute, string Human) JudgeGl(string glDevice, List<string> computeGpus)
+    {
+        if (string.IsNullOrEmpty(glDevice))
+            return (false, "还没读到 OpenGL 落点");
+
+        // 2026-12-10 20:58 事故后新增（总纲附录 I）：先排除软件/映射层假 GL。
+        // 假 GL 名字形如 "Microsoft Corporation D3D12 (NVIDIA Tesla V100-SXM2-16GB)"——
+        // 里面含算卡型号，旧判据只看 Contains → 误判 onCompute=true → 假 SUCCESS + 真 FULL。
+        // 实验脚本 zako-repro.ps1:173 / mtt-repro.ps1:297 早有此判据（Microsoft/D3D12→false），
+        // 产品代码漏搬，此处补齐。顺序铁律：本排除必须在下面的算卡名匹配【之前】，否则失效。
+        string[] fakeLayerMarkers =
+        {
+            "Microsoft Corporation",       // D3D12 映射层 / WARP 的 GL_VENDOR
+            "D3D12",                       // Mesa GLon12 / D3D12 映射层 renderer
+            "Microsoft Basic Render Driver",
+            "WARP",
+            "llvmpipe",
+            "SwiftShader",
+            "Mesa Offscreen",
+            "Software Rasterizer",
+        };
+        foreach (string marker in fakeLayerMarkers)
+        {
+            if (glDevice.Contains(marker, StringComparison.OrdinalIgnoreCase))
+            {
+                return (false, $"⚠ 目前 OpenGL 落在软件/映射层（假 GL）：{glDevice}（不是算卡驱动，CUDA interop 必失败）");
+            }
+        }
+
+        bool onCompute = false;
+        string landedName = glDevice;
+        foreach (string g in computeGpus)
+        {
+            string shortName = System.Text.RegularExpressions.Regex.Replace(g, @"^NVIDIA\s+", "");
+            if (!string.IsNullOrEmpty(shortName) && glDevice.Contains(shortName, StringComparison.OrdinalIgnoreCase))
+            {
+                onCompute = true;
+                landedName = g;
+                break;
+            }
+        }
+        if (!onCompute && glDevice.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase)
+            && !glDevice.Contains("AMD", StringComparison.OrdinalIgnoreCase)
+            && !glDevice.Contains("Intel", StringComparison.OrdinalIgnoreCase))
+        {
+            onCompute = true;
+        }
+
+        string human = onCompute
+            ? $"✓ OpenGL 回落到计算卡（{landedName}）"
+            : $"⚠ 目前 OpenGL 没有回落到计算卡，回落错误（回落到亮机卡：{glDevice}）";
+        return (onCompute, human);
+    }
+
+    /// <summary>
+    /// GL 落点快照：读 LaunchTiming 实测固化值（每次启动都记，成功/失败都记），
+    /// 用 JudgeGl 判据生成人话。没记录时 HasRecord=false，前端显示"达芬奇未运行 / 无记录"。
+    /// </summary>
+    public static GlContextInfo GlContextSnapshot(List<string> computeGpus)
+    {
+        var info = new GlContextInfo();
+        Launch.LaunchTimingRecord? timing = Launch.LaunchTiming.Get();
+        if (timing is null || string.IsNullOrEmpty(timing.GlDevice))
+        {
+            info.Human = "达芬奇未运行 / 无记录";
+            return info;
+        }
+        info.HasRecord = true;
+        info.Device = timing.GlDevice;
+        info.MeasuredAt = timing.MeasuredAt;
+        (info.OnCompute, info.Human) = JudgeGl(timing.GlDevice, computeGpus);
+        return info;
     }
 
     /// <summary>
@@ -202,6 +287,19 @@ public static class DetectCore
                     NameSource = nameSource,
                     Status = status,
                     Problem = problem,
+                });
+
+                // 2026-12-11 用户要求主页环境检测显示 ICD：复用 EnvFingerprint 的
+                // 唯一 ICD 读取实现（槽位映射 + OpenGLVendorName 数组读取），不另造。
+                // 每张物理卡一条，主页与检测中心共用 report.Icd 同一份数据。
+                (string classKey, string icdPath, bool icdExists) =
+                    EnvFingerprint.ReadIcdForInstance(adapter.InstanceId);
+                report.Icd.Add(new IcdEntry
+                {
+                    Name = name,
+                    ClassKey = classKey,
+                    IcdPath = icdPath,
+                    IcdExists = icdExists,
                 });
             }
 
@@ -488,6 +586,35 @@ public static class DetectCore
             s.BlackSeconds = Math.Round(timing.MeasuredSeconds, 1);
             s.TimingSource = timing.MeasuredAt;
         }
+
+        // 串流现场快照（2026-12-08 新增）：复用 SunshineApi 单一实现，只读。
+        // 失败不抛、不假装成功——SessionInfoRead=false 表示这次没读到。
+        (bool infoOk, var sessions, _) = Sunshine.SunshineApi.ReadSessionInfo();
+        if (infoOk && sessions.Count > 0)
+        {
+            var live = sessions[0];
+            s.SessionInfoRead = true;
+            s.SessionWidth = live.Width;
+            s.SessionHeight = live.Height;
+            s.SessionFps = live.Fps;
+            s.SessionBitrate = live.Bitrate;
+            s.SessionCodec = live.Codec;
+            s.SessionClient = live.ClientName;
+            s.SessionUseVdd = live.UseVdd;
+        }
+
+        // OpenGL 落点（2026-12-09）：复用与 DetectReport 同一份判据/数据源，主页状态卡直接显示。
+        // 算卡列表与 Status() 同一判据：BuildTopology 认出的无物理接口 NVIDIA 卡。
+        TopologyInfo topoForGl = BuildTopology(
+            HardwareScan.EnumerateDisplayAdapters(), HardwareScan.EnumerateActiveOutputs());
+        GlContextInfo gl = GlContextSnapshot(topoForGl.ComputeGpus);
+        s.GlHasRecord = gl.HasRecord;
+        s.GlOnCompute = gl.OnCompute;
+        s.GlHuman = gl.Human;
+        s.GlDevice = gl.Device;
+        s.GlMeasuredAt = gl.MeasuredAt;
+        // 当前会话实时快照：用与 Status() 同一份 BuildTopology 算卡列表。
+        s.Health = ResolveHealthCore.Snapshot(topoForGl.ComputeGpus);
         return s;
     }
 

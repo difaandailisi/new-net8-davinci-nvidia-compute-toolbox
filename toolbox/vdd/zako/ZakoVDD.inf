@@ -9,7 +9,7 @@ Class = Display
 ClassVer = 2.0
 Provider=%ManufacturerName%
 CatalogFile=ZakoVDD.cat
-DriverVer = 12/02/2026,100.0.18.3
+DriverVer = 10/27/2026,100.0.18.2
 
 [Manufacturer]
 %ManufacturerName%=Standard,NTamd64

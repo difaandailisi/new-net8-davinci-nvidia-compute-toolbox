@@ -46,6 +46,11 @@ public static class WbhState
     public const string EmergencyGuardPid = "emergency-guard.pid";
     public const string EmergencyStop = "emergency-stop.flag";
 
+    // 2026-12-11 新主页访问解锁：从系统浏览器打开过作者页 / GitHub 仓库各一次即解锁。
+    // 不验星（仓库 0 星做门禁没人进得来），只看"确实打开过"。两个都在 = 新主页成为默认页。
+    public const string UnlockAuthor = "unlock-author.flag";
+    public const string UnlockRepo = "unlock-repo.flag";
+
     private static string PathOf(string name) => System.IO.Path.Combine(StateDir, name);
 
     private static void EnsureDir()

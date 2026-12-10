@@ -68,7 +68,7 @@ internal sealed class HostLaunchHooks : ConsoleLaunchHooks
         // 菜单手动 guard.on 拉起的仍是不带参数的常驻守卫。
         int hostPid = Environment.ProcessId;
         if (SpawnGuard($"guard watch --session --host-pid {hostPid}"))
-            Say($"紧急守卫已拉起（独立进程，会话型，盯宿主 PID={hostPid}）：Ctrl+Shift+Alt+Q 恢复物理屏；宿主/达芬奇退出后自退");
+            Say($"紧急守卫已拉起（独立进程，会话型，盯宿主 PID={hostPid}）：Ctrl+Shift+Alt+X 恢复物理屏；宿主/达芬奇退出后自退");
     }
 
     public override void StopEmergencyGuard()
@@ -98,11 +98,12 @@ internal sealed class HostLaunchHooks : ConsoleLaunchHooks
         Say("退出守卫已收尾");
     }
 
-    public override void AutoClean(int delaySeconds)
+    public override CleanResult AutoClean(int delaySeconds)
     {
         Say($"[自动清屏] 缓冲 {delaySeconds} 秒后清虚拟屏");
         CleanResult c = CleanCore.ClearVirtual(delaySeconds: delaySeconds, apply: true);
         foreach (string step in c.Steps) Say("    " + step);
         Say("[自动清屏] " + c.Message);
+        return c;
     }
 }

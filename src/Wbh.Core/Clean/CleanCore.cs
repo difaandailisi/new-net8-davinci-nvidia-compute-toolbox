@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Wbh.Core.Detect;
+using Wbh.Core.Hardware;
 using Wbh.Core.Launch;
 using Wbh.Core.State;
 using Wbh.Core.Vdd;
@@ -58,11 +59,30 @@ public static class CleanCore
                 if (!r.Success) result.Failures++;
             }
         }
-        foreach (VirtualDeviceInfo d in report.VirtualDevs.Where(v => v.Kind == "MTT" && v.Enabled))
+        // 2026-12-10 MTT 卡死事故：禁用虚拟设备 = 这块适配器整个从系统消失。
+        // 如果此刻物理屏还没回来（/extend 没生效、物理屏被关、或它本来就没接），
+        // 桌面会变成 0 块屏 —— 用户点不了、看不见，唯一恢复手段是重启电脑。
+        // 所以：先确认有物理输出在线，再禁；没有就跳过并说清原因。
+        // 保留一块看不见的虚拟屏，永远比把用户锁死安全。
+        bool mttKept = false;
+        List<VirtualDeviceInfo> mttEnabled = report.VirtualDevs
+            .Where(v => v.Kind == "MTT" && v.Enabled).ToList();
+
+        if (mttEnabled.Count > 0 && !HardwareScan.HasPhysicalOutput())
         {
-            string msg = DisplayCore.RestartDisableOnly(d.InstanceId);
-            Step("MTT 禁用：" + msg);
-            if (msg.StartsWith("禁用设备失败", StringComparison.Ordinal)) result.Failures++;
+            mttKept = true;
+            Step("⚠ 物理屏当前不在线，暂不禁用 MTT（禁了桌面会变成 0 块屏，只能重启）");
+            Step("  在线屏：" + HardwareScan.DescribeScreens());
+            Step("  下一步：确认物理屏恢复后，再点一次「清理虚拟屏」即可收回");
+        }
+        else
+        {
+            foreach (VirtualDeviceInfo d in mttEnabled)
+            {
+                string msg = DisplayCore.RestartDisableOnly(d.InstanceId);
+                Step("MTT 禁用：" + msg);
+                if (msg.StartsWith("禁用设备失败", StringComparison.Ordinal)) result.Failures++;
+            }
         }
         WbhState.Remove(WbhState.MttActive);
 
@@ -131,6 +151,10 @@ public static class CleanCore
         else if (!didMtt && !didZako)
         {
             result.Message = "无需清理：本机未检测到已配置的虚拟屏（本来就是干净的）";
+        }
+        else if (mttKept)
+        {
+            result.Message = "物理屏不在线，MTT 保留未禁（避免桌面 0 块屏）；其余已复位";
         }
         else
         {

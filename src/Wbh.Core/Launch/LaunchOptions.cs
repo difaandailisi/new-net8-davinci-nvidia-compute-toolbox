@@ -1,3 +1,5 @@
+using Wbh.Core.Clean;
+
 namespace Wbh.Core.Launch;
 
 /// <summary>
@@ -24,6 +26,24 @@ public sealed class LaunchOptions
     public bool Preview => Mode == "Preview";
 
     public bool NoSound { get; set; }
+    /// <summary>
+    /// 2026-12-09 用户拍板 B：四项加固（双屏警告轮询等落盘 / 有警告不搬窗不清屏 /
+    /// SUCCESS 必须主界面就绪 / 绑错算卡立即中止）。
+    /// 本轮只在「全自动启动」(launch.auto) 打开；Mode 同为 Auto 的 launch.wizard、
+    /// headless.generic 以及 CLI 一律默认 false、行为完全不变，等实测通过再推广。
+    /// </summary>
+    public bool AutoHardening { get; set; }
+
+    /// <summary>
+    /// 2026-12-10 新增：启动前先做 ICD 路由（把计算卡的 OpenGL ICD 搬到亮机卡槽位）。
+    /// 这是修 FULL 的**唯一决定因素**——12-09 Zako、17:00 Zako、17:42 MTT 三次成功
+    /// 都是在 ICD 已指向计算卡的前提下取得的；虚拟屏/禁卡/绑卡只是顺带操作。
+    ///
+    /// 先只给 launch.auto 打开（与 AutoHardening 同样的"单入口先行"策略），
+    /// 其余入口逐字不变，CLI 实测通过再推广。
+    /// </summary>
+    public bool IcdRouting { get; set; }
+
     /// <summary>0 = 用本机实测固化值；&gt;0 = 显式覆盖。</summary>
     public int WaitSeconds { get; set; }
     /// <summary>省心模式：成功后缓冲多少秒再清理虚拟屏。</summary>
@@ -81,7 +101,8 @@ public interface ILaunchHooks
     void StartWatchdog(int hostPid);
     void StartExitGuard(int resolvePid, string target, string deviceId);
     void StopExitGuard();
-    void AutoClean(int delaySeconds);
+    /// <summary>执行自动清屏并返回结果（含本次禁用成功的设备 ID，供方法二回滚闭环使用）。</summary>
+    CleanResult AutoClean(int delaySeconds);
 }
 
 /// <summary>CLI 用的空钩子：只把日志打印到控制台。</summary>
@@ -100,5 +121,7 @@ public class ConsoleLaunchHooks : ILaunchHooks
     public virtual void StartWatchdog(int hostPid) { }
     public virtual void StartExitGuard(int resolvePid, string target, string deviceId) { }
     public virtual void StopExitGuard() { }
-    public virtual void AutoClean(int delaySeconds) { }
+    /// <summary>默认空实现：CLI 独立测试不真正清屏，返回"未执行"结果。</summary>
+    public virtual CleanResult AutoClean(int delaySeconds) =>
+        new CleanResult { Ok = true, Message = "空钩子：未执行自动清屏（CLI 独立测试）" };
 }

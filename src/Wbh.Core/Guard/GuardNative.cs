@@ -14,8 +14,15 @@ internal static class GuardNative
     public const uint ModAlt = 0x0001;
     public const uint ModControl = 0x0002;
     public const uint ModShift = 0x0004;
-    public const uint VkQ = 0x51;
-    public const int HotkeyId = 0x5151;
+    // 2026-12-09 用户拍板：两个热键分工（HotkeyId 是进程内注册 ID，同步键码便于核对）
+    //   Ctrl+Shift+Alt+L = 一键全禁所有虚拟屏（不杀达芬奇、不动驱动包、可逆）
+    //   Ctrl+Shift+Alt+X = 原紧急恢复（杀达芬奇 + 恢复物理屏 + 拆 Zako）
+    public const uint VkL = 0x4C;   // 全禁虚拟屏
+    public const uint VkX = 0x58;   // 紧急恢复
+    public const int HotkeyIdDisable = 0x4C00;  // L 热键 ID
+    public const int HotkeyIdRecover = 0x5800;  // X 热键 ID
+    // 兼容旧引用（若别处还用 HotkeyId）
+    public const int HotkeyId = HotkeyIdRecover;
 
     public const uint WaitObject0 = 0x00000000;
     public const uint WaitTimeout = 0x00000102;

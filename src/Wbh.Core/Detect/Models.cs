@@ -33,6 +33,23 @@ public sealed class DisplayGpuInfo
     public bool Enabled => Problem == 0;
 }
 
+/// <summary>
+/// 适配器级 OpenGL ICD 只读快照（2026-12-11 用户要求主页环境检测显示）。
+/// ICD 写在显示适配器的 class 槽位（000N），opengl32 按适配器读取；这里只如实呈现，不改。
+/// </summary>
+public sealed class IcdEntry
+{
+    public string Name { get; set; } = "";
+    public string ClassKey { get; set; } = "";
+    public string IcdPath { get; set; } = "";
+    public bool IcdExists { get; set; }
+    /// <summary>ICD 是否指向 NVIDIA 驱动（nvoglv64.dll）。达芬奇要的就是这个。</summary>
+    public bool PointsToNvidia => !string.IsNullOrEmpty(IcdPath)
+        && IcdPath.Contains("nvoglv64", StringComparison.OrdinalIgnoreCase);
+    /// <summary>是否为空（该槽位没写 ICD）。</summary>
+    public bool IsEmpty => string.IsNullOrEmpty(IcdPath);
+}
+
 public sealed class VirtualDeviceInfo
 {
     public string Kind { get; set; } = "";
@@ -74,6 +91,94 @@ public sealed class SunshineSnapshot
     /// <summary>实测黑屏耗时（秒），null=尚无实测。</summary>
     public double? BlackSeconds { get; set; }
     public string TimingSource { get; set; } = "";
+
+    /// <summary>
+    /// 串流现场快照（2026-12-08 新增，供通用模式恢复串流参数用）。
+    /// 来自 /api/runtime/sessions，必须在停流前抓取；无会话时全为默认零值。
+    /// </summary>
+    public bool SessionInfoRead { get; set; }
+    public int SessionWidth { get; set; }
+    public int SessionHeight { get; set; }
+    public int SessionFps { get; set; }
+    public long SessionBitrate { get; set; }
+    public string SessionCodec { get; set; } = "";
+    public string SessionClient { get; set; } = "";
+    /// <summary>
+    /// 本次串流是否走虚拟屏（use_vdd=true=Zako 虚拟屏；false=物理屏抓屏）。
+    /// 2026-12-09 新增：仅用于主页提示"正在用物理屏串流"，不改变 CanTouchZako 安全门。
+    /// </summary>
+    public bool SessionUseVdd { get; set; }
+
+    /// <summary>
+    /// OpenGL 落点（2026-12-09）：与 DetectReport.GlContext 同源同判据，
+    /// 让主页状态卡不必再单独跑一次 Status() 就有 GL 行。
+    /// </summary>
+    public bool GlHasRecord { get; set; }
+    public bool GlOnCompute { get; set; }
+    public string GlHuman { get; set; } = "达芬奇未运行 / 无记录";
+    public string GlDevice { get; set; } = "";
+    public string GlMeasuredAt { get; set; } = "";
+
+    /// <summary>
+    /// 当前会话实时快照（2026-12-09）：与上面的历史落点区分开。
+    /// 手动启动的达芬奇照样给数据，但 Reliability=observe-only，前端必须标注。
+    /// </summary>
+    public ResolveHealthInfo Health { get; set; } = new();
+}
+
+/// <summary>
+/// 达芬奇 OpenGL 落点快照（只读）。判据是唯一实现 DetectCore.JudgeGl，
+/// 数据来自 LaunchTiming 实测固化值（每次启动都记，成功/失败都记）。
+/// 两处环境检测（主页状态 + 检测中心概览）共用这一份，不各自读日志。
+/// </summary>
+public sealed class GlContextInfo
+{
+    /// <summary>是否有实测记录。</summary>
+    public bool HasRecord { get; set; }
+    /// <summary>日志解析出的设备名（如 NVIDIA Corporation Tesla V100.../PCIe/SSE2）。</summary>
+    public string Device { get; set; } = "";
+    /// <summary>是否落在算卡上。</summary>
+    public bool OnCompute { get; set; }
+    /// <summary>人话结论（绿✓/红⚠）。</summary>
+    public string Human { get; set; } = "";
+    /// <summary>这条记录的启动时间。</summary>
+    public string MeasuredAt { get; set; } = "";
+}
+
+/// <summary>
+/// 达芬奇当前会话的实时健康快照（2026-12-09）。与 GlContextInfo 的区别：
+/// GlContextInfo 是"上次工具箱启动的历史固化值"，这个是"此刻日志里最后一段会话的现场"，
+/// 并带启动归属（本工具箱 / 手动启动仅供观察）。判据唯一实现 ResolveHealthCore.Snapshot。
+/// </summary>
+public sealed class ResolveHealthInfo
+{
+    public bool ProcessRunning { get; set; }
+    public int[] Pids { get; set; } = Array.Empty<int>();
+    /// <summary>当前 Resolve 进程是否由本工具箱启动（zako/mtt PID flag 匹配）。</summary>
+    public bool StartedByToolbox { get; set; }
+    /// <summary>trusted-toolbox / observe-only —— 前端据此决定文案可信度。</summary>
+    public string Reliability { get; set; } = "";
+    public string OwnershipEvidence { get; set; } = "";
+    /// <summary>是否用 BMD_BUILD_UUID 成功切出本次会话。false=退回尾部原文，不可信。</summary>
+    public bool SessionAnchorFound { get; set; }
+    /// <summary>本次会话起点时间（日志时间戳）。</summary>
+    public string SessionStart { get; set; } = "";
+    public string LogLastWrite { get; set; } = "";
+    public string ObservedAt { get; set; } = "";
+
+    public bool HasGl { get; set; }
+    public string GlDevice { get; set; } = "";
+    public bool GlOnCompute { get; set; }
+    public string GlHuman { get; set; } = "";
+
+    /// <summary>本次会话内是否出现统一 FULL 错误标记。</summary>
+    public bool FullError { get; set; }
+    /// <summary>命中的错误行（最多 3 条，含时间戳），供日志依据展示。</summary>
+    public List<string> FullEvidence { get; set; } = new();
+    public bool ProjectManagerReady { get; set; }
+
+    /// <summary>综合人话结论，含可信度标注。</summary>
+    public string Human { get; set; } = "达芬奇未运行 —— 没有可判定的会话";
 }
 
 /// <summary>
@@ -148,6 +253,8 @@ public sealed class DetectReport
     public List<string> Resolve { get; set; } = new();
     public List<GpuInfo> ComputeGpu { get; set; } = new();
     public List<DisplayGpuInfo> DisplayGpus { get; set; } = new();
+    /// <summary>适配器级 OpenGL ICD 只读快照（主页与检测中心共用这一份）。</summary>
+    public List<IcdEntry> Icd { get; set; } = new();
     public TopologyInfo Topology { get; set; } = new();
     public Resolution? PhysRes { get; set; }
     public List<VirtualDeviceInfo> VirtualDevs { get; set; } = new();
@@ -159,6 +266,10 @@ public sealed class DetectReport
     public bool IsAdmin { get; set; }
     /// <summary>达芬奇订阅激活状态（两级判据）。</summary>
     public LicenseInfo License { get; set; } = new();
+    /// <summary>达芬奇 OpenGL 落点（上次工具箱启动的历史固化值 + 唯一判据 JudgeGl）。</summary>
+    public GlContextInfo GlContext { get; set; } = new();
+    /// <summary>达芬奇当前会话实时健康快照（2026-12-09，含启动归属标注）。</summary>
+    public ResolveHealthInfo Health { get; set; } = new();
 
     /// <summary>总判定，等价 $report.Verdict。</summary>
     public string Verdict { get; set; } = "";

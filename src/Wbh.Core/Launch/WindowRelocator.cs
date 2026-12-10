@@ -86,6 +86,42 @@ public static class WindowRelocator
 
     public sealed record Result(bool Ok, int Moved, int Total, int Already, string Monitor, string Adapter, string Reason);
 
+    /// <summary>
+    /// 方法二判据③④（2026-12-10 用户拍板）的只读现场诊断：
+    ///   · 达芬奇可见窗口现在落在虚拟屏还是物理屏（判据③：窗口在虚拟屏才该搬）
+    ///   · 主屏是否被虚拟屏占着（判据④：用户说的"主页在虚拟屏"错误状态）
+    /// 纯只读：只枚举显示器与窗口，不搬、不切屏、不碰 GL context。
+    /// 复用 MoveToPhysical 同一套 EnumMonitors/EnumResolveWindows 与虚拟屏识别，判据只有一份。
+    /// </summary>
+    public sealed record RelocProbe(bool Ok, int VisibleWindows, int OnVirtual, int OnPhysical,
+        bool PrimaryIsVirtual, string PrimaryDevice, string Reason);
+
+    public static RelocProbe Probe()
+    {
+        try
+        {
+            var monitors = EnumMonitors();
+            if (monitors.Count == 0)
+                return new RelocProbe(false, 0, 0, 0, false, "", "没枚举到任何显示器");
+
+            Monitor primary = monitors.FirstOrDefault(m => m.Primary) ?? monitors[0];
+            var windows = EnumResolveWindows();
+            int onVirtual = 0, onPhysical = 0;
+            foreach (Win w in windows)
+            {
+                Monitor? m = monitors.FirstOrDefault(x => x.Handle == w.MonitorH);
+                if (m is null) continue;
+                if (m.IsVirtual) onVirtual++; else onPhysical++;
+            }
+            return new RelocProbe(true, windows.Count, onVirtual, onPhysical,
+                primary.IsVirtual, primary.Device, "");
+        }
+        catch (Exception ex)
+        {
+            return new RelocProbe(false, 0, 0, 0, false, "", "探测异常：" + ex.Message);
+        }
+    }
+
     private static readonly string[] VirtualMonitorPattern =
         { "MTT", "ZAKO", "VDD", "IDDCX", "MIKE", "VIRTUAL", "USERMODE", "UMDF", "GENERIC" };
     private static readonly string[] VirtualAdapterPattern =

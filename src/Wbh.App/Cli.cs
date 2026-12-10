@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Wbh.Core.Actions;
 using Wbh.Core.Clean;
 using Wbh.Core.Detect;
 using Wbh.Core.Guard;
@@ -67,6 +68,10 @@ internal static class Cli
             // 2026-12-08：--allow-zako 打开"没串流+Sunshine未运行时 Zako 加权"实验判据，默认关。
             bool allowZakoIdle = args.Contains("--allow-zako");
             args = args.Where(a => a != "--allow-zako").ToArray();
+            // 2026-12-10：--icd 打开启动前 ICD 路由（修 FULL 的决定因素）。
+            // 默认关——CLI 显式加才生效，与 --allow-zako 同样的"实验开关"策略。
+            bool icdRouting = args.Contains("--icd");
+            args = args.Where(a => a != "--icd").ToArray();
             string? kind = TakeOptionValue(ref args, "--kind");
             string? role = TakeOptionValue(ref args, "--role");
             string? prefer = TakeOptionValue(ref args, "--prefer");
@@ -94,9 +99,13 @@ internal static class Cli
                 "log" => CmdLog(),
                 "display" => CmdDisplay(positional, json, apply, kind, prefer, allowZakoIdle),
                 "physical" => CmdPhysical(positional, json, apply, role),
-                "launch" => CmdLaunch(json, mode ?? "Normal", waitSeconds, cleanDelay, prefer ?? "", apply, allowZakoIdle),
+                "launch" => CmdLaunch(json, mode ?? "Normal", waitSeconds, cleanDelay, prefer ?? "", apply, allowZakoIdle, icdRouting),
                 "guard" => CmdGuard(positional, json, apply, sessionGuard, guardHostPid),
                 "clean" => CmdClean(positional, json, apply),
+                // 2026-12-11 新主页三个动作：复用 ActionCatalog.Execute，与 GUI 同一份逻辑
+                "icd" => CmdAction("icd.recover", json, apply),
+                "lcd" => CmdAction("lcd.launch", json, apply),
+                "quick" => CmdAction("launch.quick", json, apply),
                 "help" or "-h" or "--help" => Usage(),
                 _ => UnknownCommand(cmd),
             };
@@ -130,6 +139,38 @@ internal static class Cli
         return int.TryParse(raw, out int value) ? value : fallback;
     }
 
+    /// <summary>
+    /// 执行 ActionCatalog 里的单个动作（CLI 与 GUI 共用同一份 Core 逻辑）。
+    /// 写动作必须 --apply（等价 GUI 二次确认）；只读动作直接跑。
+    /// </summary>
+    private static int CmdAction(string id, bool json, bool apply)
+    {
+        var item = ActionCatalog.All.FirstOrDefault(a => a.Id == id);
+        bool needConfirm = item?.NeedConfirm ?? false;
+        var r = ActionCatalog.Execute(id, confirmed: !needConfirm || apply);
+        if (json)
+        {
+            EmitJson(new
+            {
+                id = id,
+                ok = r.Ok,
+                message = r.Message,
+                view = r.View,
+                lines = r.Lines,
+            });
+        }
+        else
+        {
+            Console.WriteLine($"== {id} ==");
+            Console.WriteLine($"ok      = {r.Ok}");
+            Console.WriteLine($"message = {r.Message}");
+            foreach (string line in r.Lines) Console.WriteLine("   " + line);
+            if (needConfirm && !apply)
+                Console.WriteLine("（写操作默认未执行；确认后加 --apply）");
+        }
+        return r.Ok ? 0 : 1;
+    }
+
     private static int Usage()
     {
         Console.WriteLine("wbh.exe —— 达芬奇计算卡工具箱");
@@ -145,6 +186,9 @@ internal static class Cli
         Console.WriteLine("  wbh.exe log                   查看 GUI 执行日志（路径 + 最近 40 行）");
         Console.WriteLine("  wbh.exe guard    status|recover-now|stream-on|stream-off [--apply]");
         Console.WriteLine("  wbh.exe clean    virtual|reset-stuck|history [--apply]");
+        Console.WriteLine("  wbh.exe icd      [--apply]     恢复 ICD（回滚备份 / 还原原厂）");
+        Console.WriteLine("  wbh.exe lcd      [--apply]     启动 LCD 工具 BAT（弹 UAC）");
+        Console.WriteLine("  wbh.exe quick    [--json]      路线A一键启动：只改ICD+启动，不碰屏（一点即走，无需 --apply）");
         Console.WriteLine("  wbh.exe launch   [--mode Normal|Auto|AutoClean|Preview|Headless]");
         Console.WriteLine("                   [--wait 秒] [--clean-delay 秒] [--prefer MTT|Zako]");
         Console.WriteLine("  wbh.exe display  plan|safety|bind|unbind|setres");
@@ -404,7 +448,7 @@ internal static class Cli
                     Ok = true,
                     Message = "[DryRun] 将执行：杀 Resolve + DisplaySwitch /extend + 按串流保护清理 Zako/MTT。加 --apply 才执行。",
                 },
-            // watch：热键守卫，长期阻塞。Ctrl+Shift+Alt+Q 恢复物理屏。
+            // watch：热键守卫，长期阻塞。Ctrl+Shift+Alt+X 恢复物理屏。
             // --session：启动流程拉起的会话守卫，达芬奇退出且无任务 30 秒后自退（避免孤儿常驻）。
             // --host-pid <pid>：启动流程传入宿主 PID，宿主一消失守卫立刻自退（强关窗口兜底）。
             // 两者都不带：菜单手动开启的常驻守卫，只能靠热键/guard.off 退出。
@@ -448,7 +492,8 @@ internal static class Cli
 
     // ---------- launch：参数化启动 ----------
 
-    private static int CmdLaunch(bool json, string mode, int waitSeconds, int cleanDelay, string prefer, bool apply, bool allowZakoIdle = false)
+    private static int CmdLaunch(bool json, string mode, int waitSeconds, int cleanDelay, string prefer,
+                                 bool apply, bool allowZakoIdle = false, bool icdRouting = false)
     {
         var options = new LaunchOptions
         {
@@ -457,6 +502,7 @@ internal static class Cli
             CleanDelaySeconds = cleanDelay,
             Prefer = prefer,
             AllowZakoIdle = allowZakoIdle,
+            IcdRouting = icdRouting,
         };
 
         // 真实启动会切屏、启动达芬奇，属于高副作用动作：
@@ -473,8 +519,8 @@ internal static class Cli
                 Verdict = "DRY-RUN",
                 WaitLimit = LaunchTiming.Resolve(waitSeconds).Seconds,
                 WaitSource = LaunchTiming.Resolve(waitSeconds).Source,
-                Message = $"模式={mode}、Auto={options.Auto}、NoAutoClean={options.NoAutoClean}、Preview={options.Preview}；" +
-                          "未改动系统。确认后加 --apply 才会真正启动。",
+                Message = $"模式={mode}、Auto={options.Auto}、NoAutoClean={options.NoAutoClean}、Preview={options.Preview}、" +
+                          $"IcdRouting={options.IcdRouting}；未改动系统。确认后加 --apply 才会真正启动。",
             };
         }
 

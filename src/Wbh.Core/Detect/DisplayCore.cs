@@ -204,7 +204,17 @@ public static class DisplayCore
     }
 
     /// <summary>按 Plan 自动配屏。写操作默认关闭。</summary>
-    public static DisplayResult ApplyPlan(string prefer, bool apply, bool allowZakoIdle = false)
+    /// <summary>
+    /// 应用配屏方案。
+    /// <paramref name="bindToCompute"/>：是否把虚拟屏 friendlyname 绑到算卡。
+    /// 2026-12-10 新增：ICD 路线传 false —— 此时 GL 由 ICD 引到算卡，虚拟屏若绑算卡会让
+    /// 屏挂 V100，opengl32 在 V100 名下找到 D3D 映射层 → GL_RENDERER 变成
+    /// "Microsoft Corporation D3D12 (NVIDIA Tesla V100)" 假 GL → 播放时 CUDA interop 187 连错。
+    /// 17:42 成功实测的配置就是 friendlyname=AMD（屏挂亮机卡）+ ICD 引 GL 到 V100。
+    /// 默认 true：其余入口（headless.mtt / display set 等）行为逐字不变。
+    /// </summary>
+    public static DisplayResult ApplyPlan(string prefer, bool apply, bool allowZakoIdle = false,
+                                          bool bindToCompute = true)
     {
         DisplayPlan plan = Plan(prefer, allowZakoIdle);
         var result = new DisplayResult
@@ -243,7 +253,18 @@ public static class DisplayCore
         {
             string path = DetectCore.Status().MttConfig?.Path ?? "";
             result.Steps.Add(XmlConfig.SetValue(path, "count", "1", false).Message);
-            result.Steps.Add(XmlConfig.SetValue(path, "friendlyname", compute, false).Message);
+            if (bindToCompute)
+            {
+                result.Steps.Add(XmlConfig.SetValue(path, "friendlyname", compute, false).Message);
+            }
+            else
+            {
+                // ICD 路线：屏挂亮机卡（17:42 成功配置 friendlyname=AMD），GL 由 ICD 负责落到算卡。
+                // 绝不能写算卡名——那会让屏挂 V100 → D3D12 假 GL（19:29 实测的 FULL 根因）。
+                string displayCard = DetectCore.Status().Topology.DisplayGpus.FirstOrDefault() ?? "default";
+                result.Steps.Add(XmlConfig.SetValue(path, "friendlyname", displayCard, false).Message);
+                result.Steps.Add($"ICD 路线：MTT 屏挂亮机卡「{displayCard}」，GL 由 ICD 引到算卡「{compute}」");
+            }
             // 2026-12-08：每次配 MTT 都强制首选 1920x1080@60（幂等），不再默认 720p。
             result.Steps.Add(XmlConfig.EnsurePrimaryResolution(
                 path, MttDefaultWidth, MttDefaultHeight, MttDefaultRefresh, false).Message);
@@ -252,6 +273,16 @@ public static class DisplayCore
         }
         else
         {
+            // 2026-12-10 修复（实测 02:53 launch.auto 被误判中止）：
+            // Zako 绑卡必须先把 friendlyname 写进 vdd_settings.xml，再发 IOCTL。
+            // 旧版 headless-stream.ps1:136-143 的顺序就是「写 xml → SETGPU → RELOAD_DRIVER → CREATEMONITOR」。
+            // 旧版 launch.ps1 的 Zako 分支虽然不写 xml，但它从不拿 xml 当绑卡判据；
+            // 新版 LogBindingStatus 却用 ZakoConfig.FriendlyName 判绑定，不写就永远是 default →
+            // 全自动加固模式在「绑卡复检」必然中止启动。
+            string zakoPath = DetectCore.Status().ZakoConfig?.Path ?? "";
+            if (!string.IsNullOrEmpty(zakoPath))
+                result.Steps.Add(XmlConfig.SetValue(zakoPath, "friendlyname", compute, false).Message);
+
             (bool ok, List<ZakoCommandResult> steps) = ZakoCommands.BindAndCreate(compute);
             result.Steps.AddRange(steps.Select(s => $"{s.Command}: {(s.Success ? "OK" : s.Message)}"));
             result.Ok = ok;

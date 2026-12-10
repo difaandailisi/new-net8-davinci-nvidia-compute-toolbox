@@ -10,27 +10,42 @@
 
   <!-- 窗口图标：复制到 exe 同目录，代码里用绝对路径加载（比 Pack URI 稳） -->
   <ItemGroup>
-    <None Include="logo.ico" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="logo.png" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="logo.ico" CopyToOutputDirectory="PreserveNewest" Condition="Exists('logo.ico')" />
+    <None Include="logo.png" CopyToOutputDirectory="PreserveNewest" Condition="Exists('logo.png')" />
+  </ItemGroup>
+
+  <!-- GL 探针：独立进程复验 GL 落点（同进程读注册表会被 opengl32 缓存，等于没测）。
+       2026-12-10 19:26 实测补上：ICD 前置门禁在 wbh.dll 输出目录找不到它而拦住启动，
+       这是工具自身缺陷。正解是随产品一起输出，与 toolbox\vdd\nefconw.exe 同款做法。 -->
+  <ItemGroup>
+    <None Include="..\..\tools\dev\GlProbe\bin\Release\net8.0-windows\GlProbe.exe" Link="GlProbe.exe" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\tools\dev\GlProbe\bin\Release\net8.0-windows\GlProbe.exe')" />
+    <None Include="..\..\tools\dev\GlProbe\bin\Release\net8.0-windows\GlProbe.dll" Link="GlProbe.dll" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\tools\dev\GlProbe\bin\Release\net8.0-windows\GlProbe.dll')" />
+    <None Include="..\..\tools\dev\GlProbe\bin\Release\net8.0-windows\GlProbe.runtimeconfig.json" Link="GlProbe.runtimeconfig.json" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\tools\dev\GlProbe\bin\Release\net8.0-windows\GlProbe.runtimeconfig.json')" />
   </ItemGroup>
 
   <!-- 界面本体随 exe 一起输出：交付 = exe + toolbox/GUI原型.html 一对 -->
   <ItemGroup>
-    <None Include="..\..\toolbox\GUI原型.html" Link="toolbox\GUI原型.html" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="..\..\toolbox\index.html" Link="toolbox\index.html" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="..\..\toolbox\logo.png" Link="toolbox\logo.png" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\toolbox\GUI原型.html" Link="toolbox\GUI原型.html" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\toolbox\GUI原型.html')" />
+    <None Include="..\..\toolbox\index.html" Link="toolbox\index.html" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\toolbox\index.html')" />
+    <None Include="..\..\toolbox\logo.png" Link="toolbox\logo.png" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\toolbox\logo.png')" />
+    <!-- 主页随机背景图：只复制压缩后的 .jpg 到交付目录（3 张共 ~820KB）。
+         2026-12-11：原 .png（各 2MB）留在源码目录作原图底稿，但不进交付、不复制，
+         否则每次编译都会把 6MB 冗余 PNG 带回 bin。以后换图：改 jpg 即可，无需改本行。 -->
+    <None Include="..\..\toolbox\bg\*.jpg" Link="toolbox\bg\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <!-- MTT VDD 安装素材（老板方案：自带 nefconw + INF，纯 exe 不依赖任何脚本） -->
-    <None Include="..\..\toolbox\vdd\nefconw.exe" Link="vdd\nefconw.exe" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="..\..\toolbox\vdd\MttVDD.inf" Link="vdd\MttVDD.inf" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="..\..\toolbox\vdd\MttVDD.cat" Link="vdd\MttVDD.cat" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="..\..\toolbox\vdd\MttVDD.dll" Link="vdd\MttVDD.dll" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="..\..\toolbox\vdd\vdd_settings.xml" Link="vdd\vdd_settings.xml" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\toolbox\vdd\nefconw.exe" Link="vdd\nefconw.exe" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\toolbox\vdd\nefconw.exe')" />
+    <None Include="..\..\toolbox\vdd\MttVDD.inf" Link="vdd\MttVDD.inf" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\toolbox\vdd\MttVDD.inf')" />
+    <None Include="..\..\toolbox\vdd\MttVDD.cat" Link="vdd\MttVDD.cat" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\toolbox\vdd\MttVDD.cat')" />
+    <None Include="..\..\toolbox\vdd\MttVDD.dll" Link="vdd\MttVDD.dll" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\toolbox\vdd\MttVDD.dll')" />
+    <None Include="..\..\toolbox\vdd\vdd_settings.xml" Link="vdd\vdd_settings.xml" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\toolbox\vdd\vdd_settings.xml')" />
     <!-- Zako VDD 安装素材：整目录通配，以后往 toolbox\vdd\zako 加/换文件自动带上，无需改 csproj -->
     <None Include="..\..\toolbox\vdd\zako\**\*" Link="vdd\zako\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <!-- 文档本地副本：在线为主、本地兜底。三份 md 随 exe 分发到 docs\，断网也能点「本地」打开 -->
-    <None Include="..\..\README-new.md" Link="docs\README-new.md" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="..\..\CLI_COMMAND_GUIDE-new.md" Link="docs\CLI_COMMAND_GUIDE-new.md" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="..\..\CODEBUDDY.md" Link="docs\CODEBUDDY.md" CopyToOutputDirectory="PreserveNewest" />
+    <!-- 文档本地副本：在线为主、本地兜底。三份 md 随 exe 分发到 docs\，断网也能点「本地」打开。
+         2026-12-09 加 Exists 条件：显式 None Include 缺文件时 MSBuild 报 MSB3030 编译失败，
+         实测确认。加条件后缺 md 只跳过复制，不影响编译（干净机器/精简源码也能过）。 -->
+    <None Include="..\..\README-new.md" Link="docs\README-new.md" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\README-new.md')" />
+    <None Include="..\..\CLI_COMMAND_GUIDE-new.md" Link="docs\CLI_COMMAND_GUIDE-new.md" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\CLI_COMMAND_GUIDE-new.md')" />
+    <None Include="..\..\CODEBUDDY.md" Link="docs\CODEBUDDY.md" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\CODEBUDDY.md')" />
   </ItemGroup>
 
   <PropertyGroup>

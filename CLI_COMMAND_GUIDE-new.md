@@ -39,6 +39,26 @@ wbh.exe status [--json]
 
 调 `DetectCore.Status()` 一次性流水线，输出硬件结构、算卡/显示卡、驱动模式（WDDM/TCC）、虚拟屏安装与启用状态、串流状态、Studio 授权、绑卡提示等。与旧 `detect.ps1` 的**结论**对齐（四项）。纯只读，退出码 0。
 
+### 1.1 两个 GL/ FULL 字段别混用（2026-12-09）
+
+`status --json` 里有两个容易混淆的字段，含义完全不同：
+
+| 字段 | 含义 | 能证明什么 |
+|---|---|---|
+| `gl_context` | **上次由工具箱启动**时固化的 GL 落点（`launch-timing.json`，只在 verdict=SUCCESS 时写） | 只能证明"那一次"落了算卡；用户自己双击打开达芬奇后此值不变，**不能证明当前会话** |
+| `health` | **当前会话**实时快照（`ResolveHealthCore.Snapshot()`） | 按 `BMD_BUILD_UUID` 切出最后一段会话，给本次 GL 落点 + FULL 错误 + 观测时间 |
+
+`health` 的关键字段：
+
+- `started_by_toolbox` / `reliability`：当前 Resolve 进程的 PID 是否匹配 `zako-active.flag` / `mtt-active.flag`。**手动启动的照样给数据，但 `reliability=observe-only`，前端必须标注"仅供观察"**，不得冒充本工具结果。
+- `session_anchor_found`：是否成功切出会话。false 表示退回日志尾部原文，**不能当本次会话结论**。
+- `full_error` / `full_evidence`：本次会话内是否命中统一错误集合（`cudaErrorOperatingSystem` / `GPU memory is full` / `FULL_ERROR`），附最多 3 条原始日志行作依据。
+- `session_start` / `observed_at` / `log_last_write`：会话起点、观测时间、日志最后写入时间。
+
+**边界必须说清**：`health.full_error=false` 只代表"**当前会话截至观测时刻、在启动与加载阶段**没命中错误标记"，**不覆盖用户进项目点播放之后才弹的 FULL**。要在播放后复核，重新跑一次 `status --json` 看 `health`。
+
+判据唯一实现：`src/Wbh.Core/Detect/ResolveHealthCore.cs`。启动循环的 FULL 检测、启动前门禁 `CheckResolveState`、本字段三处共用 `IsFullError()`，不再各写一套字符串集合。
+
 ## 2. `selftest` — IOCTL 契约静态自检
 
 ```
@@ -128,6 +148,41 @@ wbh.exe launch [--mode Normal|Auto|AutoClean|Preview|Headless]
 
 启动过程中实时解析达芬奇日志的 GL 落点，输出「OpenGL 回落到计算卡（绿）/ 回落错误到亮机卡（红）」人话结论。
 
+### 9.1 `quick` — 一键启动（路线 A，新主页默认按钮，2026-12-11 新增）
+
+```
+wbh.exe quick [--json]
+```
+
+**和 `launch` 的本质区别**：`quick` 是路线 A——**只注册 ICD + 启动达芬奇，零虚拟屏、零黑屏、零切屏**。对应 2026-12-10 18:08 端到端实测通过的默认路线（零虚拟屏 + 只改 ICD）。`launch` 那套会黑屏倒计时、建虚拟屏、切屏、清屏，是给串流/复杂拓扑用的，两者不是一回事。
+
+| 行为 | 说明 |
+|---|---|
+| 流程 | `IcdSession.Begin(go:true)` 清残留 → 求解 → 备份改 ICD → 启动前门禁 → 保持 |
+| 有达芬奇 | 直接 `Process.Start(Resolve.exe)`；**ICD 注册后保持，退出不还原** |
+| 没达芬奇 | **不算失败**：ICD 已注册并保持，提示"装好达芬奇后直接启动即可；还原用 icd" |
+| 确认 | **一点即走，无需 `--apply`**（2026-12-11 03:15 按用户要求：用户不会点第二次确认） |
+
+> ICD 保持策略（2026-12-11 03:15 用户明确）：注册后长期保持，**退出达芬奇、重启电脑都不还原**，以后直接开达芬奇就能用。只有显式点「恢复 ICD」/ `wbh.exe icd` 才还原原厂。不再有"后台盯 PID 退出还原"的守望。
+
+### 9.2 `icd` — 恢复 ICD（2026-12-11 新增）
+
+```
+wbh.exe icd [--apply] [--json]
+```
+
+调 `IcdApplier.Recover()`（唯一实现）：回滚最近备份 / 还原原厂显示卡 ICD / 体检死路径（`OpenGLVendorName` 指向不存在的 dll → error 126 → 整机 OpenGL 报废）。按 `State` 字段判断结果（Clean / Restored / Adopted / Repaired / Orphaned / BrokenIcd / Manual），不解析 Message。写操作需 `--apply`。
+
+### 9.3 `lcd` — 启动 LCD 工具 BAT（2026-12-11 新增）
+
+```
+wbh.exe lcd [--apply] [--json]
+```
+
+启动独立的「达芬奇计算卡 ICD 选择显卡版」BAT（`tools/dev/lcd-bat/lcd-all.bat`，自带 UAC 自提权）。路径解析 `ResolveLcdBat()`：先 exe 同目录，再向上最多 6 级找项目根，不写死盘符。BAT 里可选计算卡 + 显示卡，功能比 `quick` 更细粒度。
+
+**新增时间线（2026-12-11）**：02:12 用户要求把新主页两个按钮接后端；02:14 注册 `icd.recover`/`lcd.launch`；02:16 编译通过；02:18 正反用例 7/7。02:20 用户指出三处偷懒（默认页就新主页 / 真机没图 / 一键启动错用全自动），02:22 新增 `launch.quick` 路线 A + 背景图 data URL 注入 + 解锁判据，CLI 同步加 `quick`/`icd`/`lcd` 三命令。
+
 ## 10. `guard` — 守卫/看门狗
 
 ```
@@ -140,7 +195,11 @@ wbh.exe guard status|recover-now|watch|watchdog|stream-on|stream-off [--apply] [
 |---|---|---|
 | `status` | 只读状态 | 无 |
 | `recover-now` / `recover` | 杀 Resolve + `DisplaySwitch /extend` + 按串流保护清理虚拟屏 | **高副作用，必须 `--apply`**；不带则 DryRun |
-| `watch` | 热键守卫（长期阻塞，`Ctrl+Shift+Alt+Q` 恢复物理屏） | 常驻；带 `--session` 则达芬奇退出且空闲 30 秒后自退；带 `--host-pid` 则宿主消失立即自退 |
+| `watch` | 热键守卫（长期阻塞）：`Ctrl+Shift+Alt+L` 全禁/恢复虚拟屏；`Ctrl+Shift+Alt+X` 紧急恢复物理屏 | 常驻；带 `--session` 则达芬奇退出且空闲 30 秒后自退；带 `--host-pid` 则宿主消失立即自退 |
+
+> **两个热键的区别（2026-12-09）**：`L` = 一键全禁/恢复所有虚拟屏设备实例（Zako/MTT/UU/Honor），**不杀达芬奇、不动驱动包、可逆**，用于关机前彻底熄灭虚拟屏、防下次开机黑屏；`X` = 原紧急恢复（杀达芬奇 + `DisplaySwitch /extend` + 拆 Zako + 禁 MTT）。全禁实现在 `Wbh.Core.Clean.VirtualDisplaySwitch`，禁用前把设备实例写入 `%APPDATA%\wbh\state\virtual-disabled.json`，再按 L 按记录还原。
+>
+> **为什么不是「禁驱动包」**：本机 `pnputil` 没有 `/disable-driver`，真正禁驱动包只剩 `/delete-driver`（删包、需重启、不可逆），项目约定明令禁止——实测禁虚拟显示驱动会让 HnTrustCircleService 崩溃、系统硬卡死只能强重启。禁设备实例是 WMI 可逆操作，重启后也不会卡死。
 | `watchdog` | 看门狗（长期阻塞）；用法 `guard watchdog <hostPid>` | 宿主消失即清守卫标志后退出，杜绝孤儿 |
 | `stream-on` / `stream-off` | 开/关串流模式标志 | 写操作，必须 `--apply`（否则 DryRun） |
 
@@ -247,6 +306,9 @@ wbh.exe —— 达芬奇计算卡工具箱
   wbh.exe log                   查看 GUI 执行日志（路径 + 最近 40 行）
   wbh.exe guard    status|recover-now|stream-on|stream-off [--apply]
   wbh.exe clean    virtual|reset-stuck|history [--apply]
+  wbh.exe icd      [--apply]     恢复 ICD（回滚备份 / 还原原厂）
+  wbh.exe lcd      [--apply]     启动 LCD 工具 BAT（弹 UAC）
+  wbh.exe quick    [--json]      路线A一键启动：只改ICD+启动，不碰屏（一点即走，无需 --apply）
   wbh.exe launch   [--mode Normal|Auto|AutoClean|Preview|Headless]
                    [--wait 秒] [--clean-delay 秒] [--prefer MTT|Zako]
   wbh.exe display  plan|safety|bind|unbind|setres

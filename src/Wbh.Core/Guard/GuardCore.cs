@@ -1,7 +1,9 @@
 using System.Diagnostics;
+using Wbh.Core.Clean;
 using Wbh.Core.Detect;
 using Wbh.Core.Launch;
 using Wbh.Core.State;
+using Wbh.Core.Sunshine;
 using Wbh.Core.Vdd;
 
 namespace Wbh.Core.Guard;
@@ -157,7 +159,7 @@ public static class GuardCore
     public static GuardResult RunHotkeyGuard(bool persist, int idleExitSeconds = 30, int hostPid = 0)
     {
         var result = new GuardResult { Ok = true };
-        bool registered = false;
+        bool regDisable = false, regRecover = false;
         DateTime? idleSince = null;
         Process? host = null;
         if (hostPid > 0)
@@ -171,25 +173,47 @@ public static class GuardCore
             try
             {
                 uint mods = GuardNative.ModControl | GuardNative.ModShift | GuardNative.ModAlt;
-                registered = GuardNative.RegisterHotKey(
-                    IntPtr.Zero, GuardNative.HotkeyId, mods, GuardNative.VkQ);
+                // 两个热键：L=全禁虚拟屏（不杀达芬奇）；X=紧急恢复（原行为）
+                regDisable = GuardNative.RegisterHotKey(
+                    IntPtr.Zero, GuardNative.HotkeyIdDisable, mods, GuardNative.VkL);
+                regRecover = GuardNative.RegisterHotKey(
+                    IntPtr.Zero, GuardNative.HotkeyIdRecover, mods, GuardNative.VkX);
 
-                if (!registered)
-                    result.Steps.Add("注册全局热键失败（可能被其它软件占用）。可用 CLI recover-now 代替。");
+                if (!regDisable)
+                    result.Steps.Add("注册「全禁虚拟屏」热键 Ctrl+Shift+Alt+L 失败（可能被占用）。");
                 else
-                    result.Steps.Add("紧急守卫已就绪：Ctrl+Shift+Alt+Q = 杀达芬奇 + 恢复物理屏");
+                    result.Steps.Add("Ctrl+Shift+Alt+L = 全禁/恢复虚拟屏切换（Zako 串流中则保留；不杀达芬奇、不动驱动包）");
+                if (!regRecover)
+                    result.Steps.Add("注册「紧急恢复」热键 Ctrl+Shift+Alt+X 失败（可能被占用）。可用 CLI recover-now 代替。");
+                else
+                    result.Steps.Add("Ctrl+Shift+Alt+X = 紧急恢复（杀达芬奇 + 恢复物理屏 + 拆 Zako）");
 
                 while (true)
                 {
                     if (GuardNative.PeekMessage(out GuardNative.MSG msg, IntPtr.Zero, 0, 0, GuardNative.PmRemove)
-                        && msg.message == GuardNative.WmHotkey
-                        && msg.wParam.ToInt32() == GuardNative.HotkeyId)
+                        && msg.message == GuardNative.WmHotkey)
                     {
-                        result.Steps.Add("收到 Ctrl+Shift+Alt+Q");
-                        GuardResult recover = RecoverNow();
-                        result.Steps.AddRange(recover.Steps);
-                        result.Ok = recover.Ok;
-                        break;
+                        int id = msg.wParam.ToInt32();
+                        if (id == GuardNative.HotkeyIdDisable)
+                        {
+                            // L：切换——未禁则全禁，已禁则恢复。都不杀达芬奇、不动驱动包。
+                            bool wasDisabled = Wbh.Core.Clean.VirtualDisplaySwitch.IsDisabled;
+                            result.Steps.Add("收到 Ctrl+Shift+Alt+L：" + (wasDisabled ? "恢复虚拟屏" : "全禁虚拟屏"));
+                            CleanResult sw = wasDisabled
+                                ? Wbh.Core.Clean.VirtualDisplaySwitch.RestoreAll()
+                                : Wbh.Core.Clean.VirtualDisplaySwitch.DisableAll(keepZakoIfStreaming: true);
+                            result.Steps.AddRange(sw.Steps);
+                            result.Ok = sw.Ok;
+                            continue;
+                        }
+                        if (id == GuardNative.HotkeyIdRecover)
+                        {
+                            result.Steps.Add("收到 Ctrl+Shift+Alt+X：紧急恢复");
+                            GuardResult recover = RecoverNow();
+                            result.Steps.AddRange(recover.Steps);
+                            result.Ok = recover.Ok;
+                            break;
+                        }
                     }
 
                     if (WbhState.Exists(WbhState.EmergencyStop))
@@ -240,8 +264,9 @@ public static class GuardCore
             }
             finally
             {
-                // 必须退出：无论何种路径都注销热键，不留孤儿
-                if (registered) GuardNative.UnregisterHotKey(IntPtr.Zero, GuardNative.HotkeyId);
+                // 必须退出：无论何种路径都注销两个热键，不留孤儿
+                if (regDisable) GuardNative.UnregisterHotKey(IntPtr.Zero, GuardNative.HotkeyIdDisable);
+                if (regRecover) GuardNative.UnregisterHotKey(IntPtr.Zero, GuardNative.HotkeyIdRecover);
                 WbhState.Remove(WbhState.EmergencyGuardPid);
                 host?.Dispose();
             }
@@ -285,6 +310,51 @@ public static class GuardCore
         }
         result.Message = "宿主已退出，看门狗已收掉守卫并退出";
         result.Steps.Add(result.Message);
+        return result;
+    }
+
+    /// <summary>
+    /// 退出所有串流（2026-12-09 用户拍板）：
+    ///   ① Sunshine 用本机 token 停会话（能停的真停）
+    ///   ② UU / 荣耀无控制接口，只如实提示手动停，不假装停了
+    ///   ③ 无条件全禁四类虚拟屏（与 L 键不同，这里不保留 Zako —— 用户明确要求）
+    ///   ④ 清我们自己的 stream-mode 标签
+    /// 顺序：先停会话再禁屏，避免禁屏时 Sunshine 还在抓屏导致报错。
+    /// </summary>
+    public static GuardResult ExitAllStreaming()
+    {
+        var result = new GuardResult { Ok = true };
+        void Step(string s) { result.Steps.Add(s); }
+
+        // ① Sunshine 会话
+        StreamSafety safety = DisplaySafety.Check();
+        if (safety.Streaming)
+        {
+            (bool stopOk, string stopErr) = SunshineApi.StopSessions();
+            Step(stopOk ? "Sunshine 会话已停（本机 token POST /api/runtime/sessions/stop）"
+                        : "Sunshine 停会话失败：" + stopErr);
+            if (!stopOk) result.Ok = false;
+        }
+        else Step("Sunshine 未在串流，无需停会话");
+
+        // ② UU / 荣耀：没有控制接口，如实提示（不假装停了）
+        bool uu = DisplaySafety.UuVirtualDisplayOnScreen();
+        if (uu) Step("⚠ 检测到 UU 虚拟屏出屏：UU 无控制接口，请在平板/UU 端手动结束串流");
+        bool honorVirtual = VirtualDisplaySwitch.HasVirtualDisplay("Honor");
+        if (honorVirtual) Step("⚠ 检测到荣耀虚拟显示设备：荣耀无控制接口，请在荣耀智慧互联端手动断开");
+
+        // ③ 无条件全禁四类虚拟屏（不保留 Zako）
+        CleanResult dis = VirtualDisplaySwitch.DisableAll(keepZakoIfStreaming: false);
+        result.Steps.AddRange(dis.Steps);
+        if (!dis.Ok) result.Ok = false;
+
+        // ④ 清我们自己的串流标签
+        WbhState.Remove(WbhState.StreamMode);
+        Step("已清除本工具的串流模式标签（stream-mode）");
+
+        result.Message = result.Ok
+            ? "已退出所有可控串流并全禁虚拟屏；UU/荣耀如需断开请按上面提示手动操作"
+            : "退出串流时有失败项，详见步骤（UU/荣耀需手动断开）";
         return result;
     }
 

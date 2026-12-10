@@ -10,11 +10,12 @@ namespace Wbh.App;
 /// </summary>
 internal sealed class CliLaunchHooks : ConsoleLaunchHooks
 {
-    public override void AutoClean(int delaySeconds)
+    public override CleanResult AutoClean(int delaySeconds)
     {
         Console.WriteLine($"[自动清屏] 缓冲 {delaySeconds} 秒后清虚拟屏（GL 已固化，不影响本次播放）");
         CleanResult result = CleanCore.ClearVirtual(delaySeconds: delaySeconds, apply: true);
         foreach (string step in result.Steps) Console.WriteLine("    " + step);
         Console.WriteLine("[自动清屏] " + result.Message);
+        return result;
     }
 }
