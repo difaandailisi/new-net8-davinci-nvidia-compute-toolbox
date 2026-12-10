@@ -1,3 +1,7 @@
+> ⚠️ **重大 Bug 警告**：因 AI 上下文丢失后改了一些东西，当前版本存在重大问题——**首页的 4 个启动方式已完全不够用 / 不可靠**，直接启动可能导致**电脑黑屏、红字或大字错误警告**。修复前请勿直接点击启动，建议退回旧版脚本版或等待修复版本。
+>
+> ⚠️ **CRITICAL BUG WARNING**: Due to changes made after AI context loss, this version has a major problem — **the 4 launch options on the home page are no longer sufficient / reliable**. Launching directly may cause **a black screen and red or large-font error warnings**. Do not click launch until this is fixed; use the legacy script edition or wait for a patched release.
+
 <div align="center">
 
 # 达芬奇 NVIDIA 计算卡工具箱（C# .NET 8 新版）
