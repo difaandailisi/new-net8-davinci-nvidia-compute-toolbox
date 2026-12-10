@@ -1,18 +1,3 @@
-> ⚠️ **重大 Bug 警告**：因 AI 上下文丢失后改了一些东西，当前版本存在重大问题——**首页的 4 个启动方式已完全不够用 / 不可靠**，直接启动可能导致**电脑黑屏、红字或大字错误警告**。修复前请勿直接点击启动，建议退回旧版脚本版或等待修复版本。
->
-> ⚠️ **CRITICAL BUG WARNING**: Due to changes made after AI context loss, this version has a major problem — **the 4 launch options on the home page are no longer sufficient / reliable**. Launching directly may cause **a black screen and red or large-font error warnings**. Do not click launch until this is fixed; use the legacy script edition or wait for a patched release.
-
-> [!IMPORTANT]
-> 💡 **优先推荐：先用 `select_default_GPU` 把你的计算卡注册为 OpenGL / LCD 卡**：在按本工具箱启动前，强烈建议先借助开源项目 [select_default_GPU](https://github.com/nethe-GitHub/select_default_GPU) 把计算卡设为默认 OpenGL 渲染卡与显示（LCD）卡。做法：下载仓库里的 `select_default_GPU.bat`，**右键以管理员身份运行**，按提示选择你的计算卡，工具会生成对应的批处理文件（文件名以显卡描述首字母结尾，如 `select_GL_*.bat` / `select_DX_*.bat`），直接运行即可把 OpenGL / DirectX 默认卡指向该卡。
-> - OpenGL 脚本会改注册表，需管理员权限，且**首次修改后要重启**才生效；
-> - 若装了 OpenCL™/OpenGL® 兼容包（GLOn12），它优先级更高、需先卸载，否则此法的 ICD 备选不生效；
-> - 该方法无法加载 Intel 核显的 OpenGL ICD（对 Tesla / CMP 计算卡不受影响）。
->
-> 💡 **Highly recommended first step — register your compute card as the OpenGL / LCD GPU with `select_default_GPU`**: Before launching this toolbox, first use the open-source [select_default_GPU](https://github.com/nethe-GitHub/select_default_GPU) to set your compute card as the default OpenGL renderer and display (LCD) GPU. Download `select_default_GPU.bat`, **run it as Administrator**, pick your compute card, and it generates matching batch files (named after the first letter of the GPU description, e.g. `select_GL_*.bat` / `select_DX_*.bat`); run them to point OpenGL / DirectX at that card.
-> - The OpenGL batch edits the registry (admin required) and needs a **reboot on first use**;
-> - Uninstall the OpenCL™/OpenGL® Compatibility Pack (GLOn12) first, or the ICD fallback won't work;
-> - It cannot load Intel iGPU OpenGL ICD this way (no impact on Tesla / CMP compute cards).
-
 <div align="center">
 
 # 达芬奇 NVIDIA 计算卡工具箱（C# .NET 8 新版）
