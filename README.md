@@ -16,10 +16,21 @@
 
 ## 中文
 
-一句话：在「亮机卡 + NVIDIA 计算卡」（典型如 RX580 + Tesla V100）的双显卡机器上，把 **DaVinci Resolve 的 OpenGL/CUDA 上下文钉在计算卡上**，绕开跨卡 interop 失败导致的假 `GPU memory is full`，并管理虚拟显示器与串流场景。
+一句话：在「亮机卡 + NVIDIA 计算卡」（典型如 RX580 + Tesla V100）的双显卡机器上，把 **DaVinci Resolve 的 OpenGL/CUDA 上下文钉在同一张卡上**，绕开跨卡 interop 失败导致的假 `GPU memory is full`，并管理虚拟显示器与串流场景。
 
 > 本仓库是 C# .NET 8 + WPF + WebView2 重写版。旧版 PowerShell / Rust 实现只作为逻辑参考，不随本仓库分发。
 > **绿色免安装**：只发 zip，解压即用、删除即走，没有安装程序。
+
+### 🔓 关于完整形态 / About the full feature set
+
+**本工具箱的完整形态需要通过逐级解锁才能使用。** 默认主页只开放基础能力；「更多工具」里的高级项（显示缓存清理、虚拟机游戏物理屏救急、启动历史等）分布在四级解锁阶梯上，需按提示依次解锁才能看到与使用。
+
+**如果你觉得这个工具帮你省了时间，建议关注作者和仓库**——更新、新路线和踩坑记录都发在这里：
+
+- 作者：水芙的达芬奇（B 站）
+- 仓库：[difaandailisi/new-net8-davinci-nvidia-compute-toolbox](https://github.com/difaandailisi/new-net8-davinci-nvidia-compute-toolbox)（点 Star 方便下次找到）
+
+> The full feature set is **progressively unlocked**; advanced tools appear only as you climb the four-tier unlock ladder. If this tool saved you time, **follow the author and star the repo** — updates and new routes land here first.
 
 ---
 
@@ -29,13 +40,103 @@
 
 **症状**：DaVinci Resolve 时间线报 `Your GPU memory is full`，但显存没满、音频波形和时间码照走——根因是 GL context 落在亮机卡、CUDA 落在计算卡，跨卡 interop 注册纹理被拒，达芬奇内部按 OOM 处理。
 
-**做法**：装一块绑定计算卡的虚拟显示器，让 Resolve **启动那一刻**的 GL context 固化在计算卡上；进项目管理器、context 建完后即可把窗口搬回物理屏、关闭虚拟屏。
+**两条独立解法**（两条路都能让 GL 落到计算卡，机制不同、不是互相顶替）：
 
-**核心判据（一句话）**：决定 GL 落点的是「启动那一秒在线的屏挂在哪块卡上」，而不是「有没有一块绑了算卡的虚拟屏」。绑卡 ≠ 只剩算卡屏——亮机卡没禁照样双屏、照样假 FULL。
+| 路线 | 机制 | 代价 |
+|---|---|---|
+| **A · 屏离线**（12-06 验证） | `DisplaySwitch /external` 让物理屏暂时离线，系统里没有主显示 GPU 时达芬奇 fallback 到算力卡 → `Detected 0 monitors` → GL 钉在 V100 | 物理屏黑约 40 秒，须严格按启动顺序 |
+| **B · OpenGL ICD**（12-10 验证，本工具箱主线） | 在亮机卡的 OpenGL 槽写 `OpenGLVendorName=nvoglv64.dll`，把 OpenGL 调用转交 NVIDIA ICD → 屏一直在线也能落 V100 | 需改注册表（本工具自动完成、可恢复），一次注册后保持 |
+
+**核心判据（一句话）**：决定 GL 落点的是「启动那一秒 OpenGL 被解析到哪个 ICD / 哪张卡」，而不是「有没有一块绑了算卡的虚拟屏」。绑卡 ≠ 只剩算卡屏——亮机卡没禁照样双屏、照样假 FULL。
+
+> **时序诚实说明**：12-06 19:07 那次成功是路线 A（日志 `gl=cuda=V100 / interopFails=0`，当时尚未写 ICD），**不是**靠 ICD；ICD 是 12-10 才发现的**另一条**更优雅的路。网上/视频里"归错功劳"的说法对此不成立——那里是真赢，只是代价大。
 
 ---
 
-## 2. 架构
+## 2. OpenGL ICD 技术说明（官方出处 / 路径键值 / 本工具箱方法 / 与旧 BAT 对比）
+
+> 本工具箱是开源项目。下面把**微软官方文档逐字记载**、**本工具箱实际写入**、以及**与旧版选择显卡 BAT 的区别**全部列明，供任何人复核与检索。不回避争议——**路是官方修的，我们在路上做的转向是自己的。**
+
+### 2.1 官方路径与键值（微软一手文档，逐字）
+
+- 出处：微软《Loading an OpenGL Installable Client Driver》
+  <https://learn.microsoft.com/zh-cn/windows-hardware/drivers/display/loading-an-opengl-installable-client-driver>（文档标识 `ff568203`）
+- 原文要点：「若要查找 OpenGL ICD 的名称，`D3DKMTQueryAdapterInfo` 在以下项中搜索注册表：
+  `HKLM\System\CurrentControlSet\Control\Class\{Adapter GUID}\0000\`」
+- 官方列出的值：`OpenGLDriverName`（REG_SZ）、`OpenGLVersion`（REG_DWORD）、`OpenGLFlags`（REG_DWORD），另有 32 位对应 `*_Wow`。
+- 显示适配器类 GUID：`{4D36E968-E325-11CE-BFC1-08002BE10318}`。
+
+**关键事实：微软这篇文档里 `OpenGLVendorName` 出现 0 次**（中英两个语言版本逐字计数）。它是**未被文档记载（undocumented）**的键——本工具箱从未声称"官方写了这个键"。官方记载的是 **per-adapter 槽位架构 + `OpenGLDriverName` 这个正门**。
+
+### 2.2 本工具箱实际写的路径与键值（源码 `src/Wbh.Core/Route/IcdApplier.cs`）
+
+| 项 | 值 |
+|---|---|
+| 路径 | `HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\00N\` |
+| 槽位 `N` | 亮机卡（AMD RX580）槽位，**动态解析**（从 `Enum\<实例ID>\Driver` 末段由 `ResolveClassKey` 得出，不写死） |
+| 写入键 | `OpenGLVendorName` = `nvoglv64.dll`（指向 NVIDIA ICD） |
+| 类型 | **REG_MULTI_SZ**（铁律，见下） |
+| 配套值 | `OpenGLFlags=3`、`OpenGLVersion=1` |
+| 安全措施 | 写前备份原值 → 写后回读校验 → 六道门禁 → **注册后保持**（不在每次启动时重写） |
+
+> ⚠️ **类型铁律**：若用 `-Type String` 去写 REG_MULTI_SZ 数组，两条路径会被空格拼成一个不存在的路径 → `opengl32.dll` 加载时报 `LoadLibrary failed with error 126`，**整机 OpenGL 报废**。这是 12-10 踩过的真实事故，已固化进回归测试。
+
+### 2.3 唯一变量 A/B 证据（为什么确定是它起作用）
+
+实验设计：让 `OpenGLDriverName` **全程保持 AMD 原值不动**、全局 `MSOGL` 键**全程不存在**，**唯一变量只有 `OpenGLVendorName`**：
+
+| 把 `OpenGLVendorName` 设为 | `GL_RENDERER` 结果 |
+|---|---|
+| AMD 原值 `atio6axx.dll` | `AMD Radeon RX 580 2048SP` |
+| `nvoglv64.dll` | `Tesla V100-SXM2-16GB/PCIe/SSE2`，达芬奇 `Initialized OpenGL 4.5 on 'NVIDIA Tesla V100'`、`Let There Be CUDA Light!`、三条失败标志全无 |
+
+因变量的变化只能归因于这个唯一变量。**旁证**：2012 年 rush-zone 原帖与 2023 年巴哈姆特帖都描述"ICD loader 读此键决定加载哪个 DLL"，机制同源（一个填 AMD DLL 修 AMD 加载失败，我们填 NVIDIA DLL 来选卡）。
+
+**已证伪的旧结论**（保留以便检索）：
+- ❌「V100 没有 DisplayPort、GL 只能落 AMD」——12-10 17:00 实测：屏全在 AMD、V100 output=0，GL 照样落 V100。
+- ❌「nvoglv64 会拒绝 AMD 的 DC」——12-10 17:00：DC 在 AMD，nvoglv64 照样给出 V100 上下文。
+- ❌「GPUDetect 认谁为主 GPU 就决定 GL」——认 V100 为主时 GL 照样落 RX580。
+
+### 2.4 与旧版「手动强行选择调用显卡.bat」（SELECT 显卡）对比
+
+旧 BAT（`H:\DOWN\手动强行选择调用显卡.bat`，源自 nethe-GitHub/select_default_GPU）走的是**官方正门 + 全局改法**，与本工具箱**不同**：
+
+| 对比项 | 旧 BAT（select_default_GPU） | 本工具箱 ICD 方法 |
+|---|---|---|
+| OpenGL 键 | `OpenGLDriverName` + 全局 `MSOGL\DLL` | 亮机卡槽 `OpenGLVendorName` |
+| 作用域 | 全局（删所有卡的 `OpenGLDriverName`，写全局 MSOGL） | 只改一个亮机卡槽，不动全局、不删键 |
+| 生效时机 | 首次使用需**重启** | 免重启；注册后保持 |
+| 备份 / 回读 | 无（另存 `_OpenGLDriverName` 备份键） | 写前备份到文件 + 写后回读校验 + 六道门禁 |
+| DirectX 选卡 | 写 `HKCU\Software\Microsoft\DirectX\UserGpuPreferences` | 不碰 DirectX；靠屏在线状态 + ICD 决定 GL 落点 |
+
+**一句话**：路是官方修的（路径逐字符一致），我们在路上做的转向是自己的（值名 + 单槽 + 免重启 + 备份校验）。GitHub 上四个同类开源项目（select_default_GPU / gpu-selector / TeslaCMP / GLGpuSelect）**没有一个**用 `OpenGLVendorName`——"没人用"不等于"不生效"，只说明这条路冷门。
+
+### 2.5 与另一个 AI 的辩证（照实记录）
+
+另一个 AI 曾主张：`OpenGLVendorName` 只是修 AMD 老驱动加载失败的历史补丁、不是选卡开关，选卡只能靠 `OpenGLDriverName`。逐条裁定：
+
+- **路径层：对方对，我方认。** 官方文档确实写的是 `Class\{GUID}\0000` 槽位 + `OpenGLDriverName`。
+- **值名层：对方最终自己承认不成立**——其口径收敛为"只 claim 本机 A/B 实测有效"。
+- **微软文档 0 次命中**印证"该键无官方文档"，但**沉默不等于否定**：它既不支持也不否定这个值名。第三方 2012/2023 帖与本机 A/B 都指向"填哪个 DLL 就加载哪个 ICD"。
+
+### 2.6 时间线（精确到分，区分实测 / 推断）
+
+| 时间 | 事件 | 性质 |
+|---|---|---|
+| 12-06 19:07 | 屏离线成功：`gl=cuda=V100 / interopFails=0`，**当时未写 ICD**（路线 A） | 实测 |
+| 12-10 16:37 | 原厂干净基线：`GL_RENDERER=AMD Radeon RX 580`；备份 AMD 槽 `OpenGLVendorName=atio6axx.dll`（REG_MULTI_SZ、两条重复） | 实测 |
+| 12-10 17:00 | 改 `OpenGLVendorName→nvoglv64.dll` 后 GL 落 V100、达芬奇跑通（路线 B 诞生） | 实测 |
+| 12-10 某次 | rollback 用错 `-Type String` 触发 error 126 事故（整机 OpenGL 报废） | 实测事故 |
+| 12-11 03:15 | ICD 改为"注册后保持"，不再每次启动重写 | 设计决策 |
+| 12-11 | 辨析文档逐字核实微软文档"`OpenGLVendorName` 命中 0 次" | 实测核对 |
+| 12-12 14:55–14:58 | 六源交叉核对路径层，我方认"路径与官方一致" | 实测核对 |
+| 12-14 14:1x | 时序核实：19:07 成功与 ICD 无关，确认两条独立机制并存 | 实测核对 |
+
+完整证据档案（含被推翻结论与谁推翻）：源码目录 `辨析-OpenGLVendorName是不是选卡开关-证据链-2026-12-11.md`。
+
+---
+
+## 3. 架构
 
 Core + CLI + WebView2 GUI；GUI 与 CLI **共用同一套判据**（判据只在 Core 里实现一次，禁止第二份）。
 
@@ -48,26 +149,27 @@ Core + CLI + WebView2 GUI；GUI 与 CLI **共用同一套判据**（判据只在
 | LaunchCore | `src/Wbh.Core/Launch/` | 启动达芬奇、等 context 固化、GL 落点判定、黑屏提示、本机令牌停流 |
 | GuardCore | `src/Wbh.Core/Guard/` | 全局热键守卫、看门狗、退出所有串流 |
 | CleanCore | `src/Wbh.Core/Clean/` | 虚拟屏清理、恢复、智能全禁（串流中保留 Zako） |
+| DisplayCacheCore | `src/Wbh.Core/Clean/` | 显示缓存清理：EDID / CRU / 三拓扑键只读清单与删除，物理屏救急 |
 | SunshineApi | `src/Wbh.Core/Sunshine/` | 本机令牌查/停 Sunshine 会话（现读不缓存、断网可用、无需账户密码） |
 | CLI | `src/Wbh.App/Cli.cs` | 只打印 Core 结果，**不含任何判据** |
-| GUI | `toolbox/index.html` + `src/Wbh.App/MainWindow.xaml.cs` | WebView2 承载，`toolbox.local` 虚拟目录映射 |
+| GUI | `toolbox/GUI原型.html` + `src/Wbh.App/MainWindow.xaml.cs` | WebView2 承载，`toolbox.local` 虚拟目录映射 |
 
 驱动素材随程序分发在 `toolbox/vdd/`（MTT）与 `toolbox/vdd/zako/`（Zako），编译时由 `Wbh.App.csproj` 自动复制到 exe 同目录的 `vdd\`。
 
 ---
 
-## 3. 安装与编译
+## 4. 安装与编译
 
-### 3.1 直接用（推荐普通用户）
+### 4.1 直接用（推荐普通用户）
 
 > **绿色免安装，不提供安装程序**：只发 zip，解压即用、删除即走，不写注册表、不装服务、没有 setup.exe。驱动/显示拓扑类工具最怕改坏系统，整目录可删可回滚；更新时覆盖解压即可。
 
-1. 到 [Releases](https://github.com/difaandailisi/new-net8-davinci-nvidia-compute-toolbox/releases) 下载最新 `wbh-v2.0-win-x64.zip`
+1. 到 [Releases](https://github.com/difaandailisi/new-net8-davinci-nvidia-compute-toolbox/releases) 下载最新 `wbh-v100.0-win-x64.zip`（当前 v100.0）
 2. 解压到任意目录（**建议不要放在 `C:\Program Files`**，驱动安装和日志写入可能需要目录权限）
-3. 双击 `wbh.exe`，首次会弹 UAC——本工具需要管理员权限（装驱动 / 改显示拓扑）
+3. 双击 `wbh.exe`，首次会弹 UAC——本工具需要管理员权限（装驱动 / 改显示拓扑 / 改 ICD 注册表）
 4. 前提：系统需有 **WebView2 运行时**（Windows 11 与较新 Win10 已内置；没有则装一次 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)）
 
-### 3.2 从源码编译（开发者）
+### 4.2 从源码编译（开发者）
 
 环境：Windows + .NET SDK 8.0（版本见 `global.json`）。
 
@@ -81,18 +183,21 @@ dotnet build wbh.sln -c Release
 
 > 若 `wbh.exe` 正开着，编译时可能锁住 DLL（MSB3027）——请先关掉工具窗口再编译。
 
-> MD 文档缺失不会导致编译失败：`Wbh.App.csproj` 里所有 `None Include` 都带 `Exists()` 条件，缺文件只跳过复制。
+> **缺 MD 文档也能编译、不闪退**：`Wbh.App.csproj` 里所有 `None Include` 都带 `Exists()` 条件，删光 MD 文档仍能 0 错 0 警告编译；GUI 运行时打开本地文档处有 `File.Exists` 保护，缺失只提示"请点在线链接"，不抛异常（隔离树实测）。
 
 ---
 
-## 4. GUI 使用
+## 5. GUI 使用
 
 - **主页**：环境状态（硬件 / 算卡 / 驱动模式 / 虚拟屏 / 授权）、「OpenGL 落点 · 上次启动记录」+「当前会话实时状态」、一键启动、启动进度与实时日志
 - **检测中心**：状态、诊断、绑卡提示、更新检查、历史；GL 行明确区分"上次启动"与"当前会话"
-- **更多工具**：分组动作清单——配屏、无头串流、虚拟屏精细控制、守卫与清理；二级页返回统一回到「更多工具」
+- **更多工具**：分组动作清单——配屏、无头串流、虚拟屏精细控制、守卫与清理、显示缓存清理、物理屏救急；**高级项按四级解锁逐步开放**；二级页返回统一回到「更多工具」
 - 所有写操作（绑卡 / 解绑 / 设分辨率 / 清理）默认 **DryRun**，需显式确认才执行
+- **智能启动**（新主页，零虚拟屏）：有物理屏且无串流时走路线 A 快捷启动；采一次主界面就绪 + GL 落算卡的证据填进启动详情页
+- **启动项 UI 缩放提示**：所有启动项确认后自动写一条剪贴板"请设置缩放率为百分之百才能使达芬奇 UI 正常显示"——达芬奇"自动"UI scale 跟**屏幕分辨率**走，双虚拟屏下按钮会被搬到第二屏；此提示在主机端 `Ctrl+V` 可见
+- **虚拟机游戏物理屏救急**（更多工具第 4 档解锁，免二次确认）：一键清全部 EDID（**含物理屏**）+ CRU 覆盖 + 三拓扑缓存 → 写审计 → 10 秒后自动重启让 Windows 重新枚举恢复；`shutdown /a` 可取消重启。解决虚拟机游戏/串流后物理屏黑屏消失（哪怕没开独占）。CLI：`wbh.exe displaycache rescue --apply`，见 [CLI 手册](CLI_COMMAND_GUIDE-new.md) §11a。
 
-### 4.1 全局热键
+### 5.1 全局热键
 
 > 热键由**守卫进程**注册（`wbh.exe guard watch`）。主 GUI 不注册热键——必须先点启动按钮或「开启紧急守卫」，热键才有效。
 
@@ -109,24 +214,29 @@ dotnet build wbh.sln -c Release
 
 ---
 
-## 5. 权限与安全
+## 6. 权限与安全
 
-- exe 带 **requireAdministrator** manifest：双击会弹 UAC / 普通权限下命令行调用会报「请求的操作需要提升」
+- exe 带 **requireAdministrator** manifest：双击会弹 UAC；ICD 注册表写入同样需要管理员
 - 提权后当前目录可能变成 `System32`，所有相对路径均用 `AppContext.BaseDirectory` 拼绝对路径
 - **只读命令**（`status` / `probe` / `display plan` / `display safety`）不改系统；**写操作**必须显式 `--apply`
 - 停 Sunshine 串流用**本机令牌** `local-auth.token`，每次现读不缓存，断网可用，**不需要也不保存账户密码**
 - 驱动安装调用系统 `pnputil.exe` 与自带 `nefconw.exe`；安装 Zako 时会导入证书到受信任根——请确认信任该驱动来源
 - **禁用虚拟屏只禁设备实例，不动驱动包**：本机实测禁用虚拟显示驱动本身曾导致系统硬卡死
+- **ICD 写入用 REG_MULTI_SZ 且写前备份**：类型写错会触发 error 126 报废整机 OpenGL，已固化进测试与回读校验
+- **「虚拟机游戏物理屏救急」会 10 秒后强制重启**：会关掉所有程序（游戏/未存盘文档），点前先存盘；10 秒内 cmd 输 `shutdown /a` 可取消重启（清理已做）。无还原功能，只写审计 `%APPDATA%\wbh\logs\display-cache-audit.txt`
 
 ---
 
-## 6. 常见问题
+## 7. 常见问题
 
 **Q：报 `GPU memory is full` 但显存没满？**
 A：跨卡 interop 失败。用 `wbh.exe status --json` 看 `health`：它按会话切片给出**当前** GL 落点与 FULL 状态；`gl_context` 只是上次启动的历史值。
 
 **Q：主页显示「达芬奇未运行」但它明明开着？**
 A：旧版 exe/DLL 与新版 HTML 混用会导致该误显示；重启工具箱加载新 DLL。手动启动的达芬奇会标「非本工具启动（仅供观察）」。
+
+**Q：达芬奇有些按钮不显示 / 图标跑没了？**
+A：不是虚拟屏分辨率的问题，是达芬奇在**双屏模式**下 Workspace→Dual Screen 把那排按钮搬到了第二屏。正解：达芬奇里 `Workspace → 取消 Dual Screen` 或 `Reset UI Layout`；窗口没最大化也会挤掉按钮。系统 DPI 本来就是 100%，改 Windows/ Moonlight 缩放没用（Moonlight 缩放只管平板端铺画面）。
 
 **Q：按 L/X 没反应？**
 A：热键只在守卫进程注册。先点启动按钮或「开启紧急守卫」。
@@ -145,19 +255,19 @@ A：不需要。Zako 控制已用 C# P/Invoke 重写，Python 仅作为可选信
 
 ---
 
-## 7. 裸机部署清单
+## 8. 裸机部署清单
 
 - 系统 OS：Windows 10/11 x64
-- 运行时 Runtime：WebView2 Runtime（多数系统已内置 / built into most systems）
-- 权限 Privileges：管理员（UAC 提权 / admin via UAC）
-- 驱动素材 Drivers：随 zip 分发（`vdd\` 与 `vdd\zako\`），无需另装 Sunshine / bundled in the zip
-- 网络 Network：更新检查需要联网；其余功能离线可用 / only the update check needs internet
+- 运行时 Runtime：WebView2 Runtime（多数系统已内置）
+- 权限 Privileges：管理员（UAC 提权）
+- 驱动素材 Drivers：随 zip 分发（`vdd\` 与 `vdd\zako\`），无需另装 Sunshine
+- 网络 Network：更新检查需要联网；其余功能离线可用
 
 ---
 
-## 8. 原理与视频串讲（为什么报 FULL）
+## 9. 原理与视频串讲（为什么报 FULL）
 
-### 8.1 为什么无头计算卡会出现达芬奇 full 报错
+### 9.1 为什么无头计算卡会出现达芬奇 full 报错
 
 **先给结论：** 这个 FULL 不是显存真的满了（16G 显存往往只用了 3G），而是达芬奇把另一个失败**错误翻译**成了这句话。
 
@@ -169,14 +279,7 @@ A：不需要。Zako 控制已用 C# P/Invoke 重写，Python 仅作为可选信
 
 ![图1 · 假 FULL 的真实原因](video-handoff/diagram-1-fake-full.svg)
 
-**破局点：GL 落点由"启动那一秒的屏"决定。** 实验证明决定权既不在窗口位置（搬窗口已证伪），也不在 GPUDetect 的主 GPU 标记（认 V100 为主时 GL 照样落 RX580），而在 Resolve 启动瞬间在线的显示器挂在哪块卡上。两套方案在此分道扬镳：
-
-| 方案 | 做法 | 代价 |
-|---|---|---|
-| **UU 虚拟显示器** | 禁用 RX580 驱动，让整块卡退出系统，画面靠远程合成 | 屏幕模式一抖（防窥切换/主屏切换），context 与窗口失配 → 黑屏 |
-| **本仓库方案** | RX580 驱动一直启用，只用 `DisplaySwitch /external` 让物理屏暂时离线；`Detected 0 monitors` → GL 钉在 V100 → 等第 4 个 context → `/extend` 恢复 | 须严格按顺序，且别禁用虚拟显示驱动本身 |
-
-一句话：**UU 让卡消失，我们让屏离线。** context 在启动那一秒一次性固化，之后切屏不改它。
+**破局点：GL 落点由"启动那一秒的屏 / ICD"决定。** 实验证明决定权既不在窗口位置（搬窗口已证伪），也不在 GPUDetect 的主 GPU 标记（认 V100 为主时 GL 照样落 RX580），而在 Resolve 启动瞬间 OpenGL 被解析到哪个 ICD / 哪张卡。两条路线在此分道扬镳（详见 §1）：UU 让卡消失、屏离线让系统 fallback、ICD 直接把 vendor 指向 NVIDIA。
 
 **图2 · UU 与本方案的分叉**（启动那一刻的拓扑）：
 
@@ -192,16 +295,18 @@ A：不需要。Zako 控制已用 C# P/Invoke 重写，Python 仅作为可选信
 
 ![图4 · 四条失败路与最终成功](video-handoff/diagram-4-failures.svg)
 
-**适用四前提：** ① 一块无显示接口的算卡跑 CUDA + 一块有接口的卡管显示；② 虚拟显示驱动伪装成算卡型号（`vdd_settings.xml` 的 `friendlyname`）；③ 绝不禁用虚拟显示驱动本身（会拖死系统）；④ 顺序不可颠倒，全程不重启达芬奇。**边界：** 适用条件不是"算卡有没有 HDMI"，而是"启动那一刻在线屏是否挂在跑 CUDA 的那块卡上"——算卡自带 HDMI 且屏幕就接在它上面时，本来就不会报 FULL。
+> ⚠️ 上述视频/图讲的是**历史演进**（12-06 屏离线路线 A）。当前工具的**主线已是 ICD 路线 B**（§2），无需再让屏离线。看视频时请留意这个时间差。
 
-### 8.2 文档与素材（video-handoff/）
+### 9.2 文档与素材（video-handoff/）
 
 | 文件 | 内容 |
 |---|---|
 | [START-HERE.md](video-handoff/START-HERE.md) | 启动卡：阅读顺序、素材路径、别重踩的坑、工具状态 |
 | [HANDOFF.md](video-handoff/HANDOFF.md) | 交接状态：任务目标、完成工作、关键决策、未决问题 |
 | [VIDEO-CONTENT.md](video-handoff/VIDEO-CONTENT.md) | 内容本体：逐字稿（L 节）、表达红线（M 节）、边界问答（N 节）、日志原文（I 节） |
-| [SCRIPT-STORYBOARD.md](video-handoff/SCRIPT-STORYBOARD.md) | 6–8 分钟深度版逐字稿 + 分镜表（已定稿） |
+| [SCRIPT-STORYBOARD.md](video-handoff/SCRIPT-STORYBOARD.md) | 6–8 分钟深度版逐字稿 + 分镜表 |
+| [SCRIPT-FINAL-三层反转版.md](video-handoff/SCRIPT-FINAL-三层反转版.md) | 三层反转版定稿候选（注意：第三层"归错功劳"讲法存在 12-06/12-10 时序问题，见 §2.6） |
+| [HANDOFF-DELTA-2026-12-13.md](video-handoff/HANDOFF-DELTA-2026-12-13.md) | 交接缺口补全：十处会踩空的地方 + 优先级 |
 | [diagram-1-fake-full.svg](video-handoff/diagram-1-fake-full.svg) | 图1：假 FULL 的真实原因 |
 | [diagram-2-branch.svg](video-handoff/diagram-2-branch.svg) | 图2：UU 与本方案的分叉 |
 | [diagram-3-timeline.svg](video-handoff/diagram-3-timeline.svg) | 图3：启动那一刻三方时序 |
@@ -209,23 +314,24 @@ A：不需要。Zako 控制已用 C# P/Invoke 重写，Python 仅作为可选信
 
 ---
 
-## 9. CLI
+## 10. CLI
 
-命令行只做「打印 Core 的结果」，完整命令、参数、默认值、退出码与示例见 **[CLI_COMMAND_GUIDE-new.md](CLI_COMMAND_GUIDE-new.md)**。
+命令行只做「打印 Core 的结果」，完整命令、参数、默认值、退出码与示例见 **[CLI_COMMAND_GUIDE-new.md](CLI_COMMAND_GUIDE-new.md)**。显示缓存清理命令见该文档 §11a。
 
 ---
 
-## 10. 致谢
+## 11. 致谢
 
 本项目站在这些开源与社区工作之上：
 
 - **改版路线**：Zako VDD — [qiin2333/zako-vdd](https://github.com/qiin2333/zako-vdd)；Foundation Sunshine — [qiin2333/Sunshine-Foundation](https://github.com/qiin2333/Sunshine-Foundation)
 - **官方路线**：MTT VDD — [VirtualDrivers/Virtual-Display-Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver)；官方 Sunshine — [LizardByte/Sunshine](https://github.com/LizardByte/Sunshine)
+- ICD 旁证：2012 rush-zone 原帖、2023 巴哈姆特帖（ICD loader 读 `OpenGLVendorName` 决定加载哪个 DLL）
 - 作者与社区：水芙的达芬奇（B站）、[difaandailisi/new-net8-davinci-nvidia-compute-toolbox](https://github.com/difaandailisi/new-net8-davinci-nvidia-compute-toolbox)
 
 ---
 
-## 11. 许可证
+## 12. 许可证
 
 MIT — 见 [LICENSE](LICENSE)。
 
@@ -236,217 +342,157 @@ MIT — 见 [LICENSE](LICENSE)。
 ## English
 
 > 🧰 **This is the C# .NET 8 rewrite**: one main program with a WebView2 UI, Core modules sharing one decision logic — no ps1 / bat / py wrapper layer.
-> **Portable, no installer**: distributed as a zip — extract and run, delete to remove. No registry writes, no services, no setup.exe.
-> For dual-GPU machines (display card + headless NVIDIA compute card): one-click fix for fake FULL — auto virtual display → launch Resolve → restore physical screen when ready.
-> Previous script edition (archived): [davinci-nvidia-compute-toolbox](https://github.com/difaandailisi/davinci-nvidia-compute-toolbox) — same principles and assets; this repo only rewrites the implementation, not the method.
+> **Portable, no installer**: distributed as a zip — extract and run, delete to remove. No registry writes by the app itself, no services, no setup.exe.
 
-A hands-on collection about **running DaVinci Resolve on headless compute cards** (GPUs with no video output). One V100 does the computing, a display card does the drawing — when they are mismatched, Resolve pops up a fake "GPU memory is full".
+### 🔓 About the full feature set
 
-> In one line: **FULL is not the disease, it's a symptom — "compute" and "display" failed to shake hands.**
-> 📌 **Source**: builds on [v100-resolve-blackscreen](https://github.com/difaandailisi/v100-resolve-blackscreen). Condensed from three videos by Bilibili creator 水芙的达芬奇; this repo invents no method, it only structures and frame-checks the original material.
+**The full feature set is progressively unlocked.** The default home shows only basic capabilities; advanced tools (display-cache cleanup, VM-game physical-screen rescue, launch history) sit on a four-tier unlock ladder and appear as you climb it. **If this tool saved you time, follow the author and star the repo** — updates and new routes land here first.
 
 ## 1. Scope and what it solves
 
 **Applies to**: dual-GPU systems with a display card (AMD/Intel) plus a headless NVIDIA compute card (Tesla/Quadro), or a single-headless compute-GPU setup.
 
-**Symptom**: Resolve reports `Your GPU memory is full` although VRAM is not full — the GL context lands on the display card while CUDA runs on the compute card; cross-GPU texture registration is rejected and Resolve treats it as OOM.
+**Symptom**: Resolve reports `Your GPU memory is full` although VRAM is not full — GL lands on the display card while CUDA runs on the compute card; cross-GPU texture registration is rejected and Resolve treats it as OOM.
 
-**Approach**: create a virtual display bound to the compute card so the GL context is fixed on it **at startup**; once the project manager is ready, restore the physical screen.
+**Two independent solutions** (both land GL on the compute card; different mechanisms, neither replaces the other):
 
-**Core criterion**: GL placement is decided by which card owns the online display **at the moment of launch**, not by whether a compute-bound virtual display exists. Binding a card does not mean only that card's screen is online — if the display card is still enabled you still get a fake FULL.
+| Route | Mechanism | Cost |
+|---|---|---|
+| **A · Screen offline** (verified 12-06) | `DisplaySwitch /external` takes the physical screen offline; with no main display GPU Resolve falls back to the compute card → `Detected 0 monitors` → GL pinned to V100 | Physical screen black ~40 s; strict startup order |
+| **B · OpenGL ICD** (verified 12-10, main route) | Write `OpenGLVendorName=nvoglv64.dll` into the display card's OpenGL slot → OpenGL calls go to the NVIDIA ICD → GL lands on V100 with the screen always online | One registry write (automated, reversible); kept after first registration |
 
----
+**Core criterion**: GL placement is decided by **which ICD / which card OpenGL resolves to at the moment of launch**, not by whether a compute-bound virtual display exists.
 
-## 2. Architecture
+> **Timeline honesty**: the 12-06 19:07 success was Route A (log `gl=cuda=V100 / interopFails=0`, no ICD written yet) — **not** ICD. ICD was discovered on 12-10 as a **second**, cleaner route. The "wrong credit" framing in some videos does not apply to 19:07 — that was a real win, just costly.
 
-Core + CLI + WebView2 GUI; GUI and CLI **share one set of criteria** (each criterion is implemented once in Core only).
+## 2. OpenGL ICD technical disclosure (official vs ours vs legacy BAT)
+
+> Open-source transparency: below are Microsoft's **verbatim** documentation, what this toolbox **actually writes**, and how it differs from the legacy **select-GPU BAT**, so anyone can verify and search.
+
+### 2.1 Official path and values (Microsoft, verbatim)
+
+- Source: Microsoft, *Loading an OpenGL Installable Client Driver* — <https://learn.microsoft.com/en-us/windows-hardware/drivers/display/loading-an-opengl-installable-client-driver> (doc `ff568203`).
+- Verbatim: "To find the name of the OpenGL ICD, `D3DKMTQueryAdapterInfo` searches the registry under `HKLM\System\CurrentControlSet\Control\Class\{Adapter GUID}\0000\`."
+- Official values: `OpenGLDriverName` (REG_SZ), `OpenGLVersion` (REG_DWORD), `OpenGLFlags` (REG_DWORD), plus `*_Wow` for 32-bit. Display adapter class GUID: `{4D36E968-E325-11CE-BFC1-08002BE10318}`.
+- **Key fact: `OpenGLVendorName` appears 0 times in that document** (counted in both language versions). It is **undocumented** — we never claimed Microsoft wrote it.
+
+### 2.2 What this toolbox actually writes (`src/Wbh.Core/Route/IcdApplier.cs`)
+
+| Item | Value |
+|---|---|
+| Path | `HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\00N\` |
+| Slot `N` | Display card (AMD RX580) slot, **dynamically resolved** from `Enum\<instance>\Driver` (not hardcoded) |
+| Key written | `OpenGLVendorName` = `nvoglv64.dll` (points to NVIDIA ICD) |
+| Type | **REG_MULTI_SZ** (critical, below) |
+| Companion values | `OpenGLFlags=3`, `OpenGLVersion=1` |
+| Safety | backup before write → read-back verification → six gates → **kept after registration** |
+
+> ⚠️ **Type rule**: writing the REG_MULTI_SZ array with `-Type String` joins two paths with a space into a nonexistent path → `opengl32.dll` fails `LoadLibrary` with error 126, **breaking OpenGL system-wide**. A real 12-10 incident, now covered by regression tests.
+
+### 2.3 Single-variable A/B evidence
+
+With `OpenGLDriverName` kept at its AMD value throughout and the global `MSOGL` key absent throughout, the **only variable was `OpenGLVendorName`**:
+
+| `OpenGLVendorName` set to | `GL_RENDERER` result |
+|---|---|
+| AMD original `atio6axx.dll` | `AMD Radeon RX 580 2048SP` |
+| `nvoglv64.dll` | `Tesla V100-SXM2-16GB/PCIe/SSE2`; Resolve logs `Initialized OpenGL 4.5 on 'NVIDIA Tesla V100'`, no FULL |
+
+Corroborated by a 2012 rush-zone post and a 2023 Bahamut post describing the same ICD-loader mechanism. **Falsified old claims**: "V100 has no DC so GL must land on AMD" ❌; "nvoglv64 rejects AMD's DC" ❌; "GPUDetect's primary-GPU flag decides GL" ❌.
+
+### 2.4 vs the legacy `手动强行选择调用显卡.bat` (select-GPU BAT)
+
+| Item | Legacy BAT (select_default_GPU) | This toolbox ICD method |
+|---|---|---|
+| OpenGL key | `OpenGLDriverName` + global `MSOGL\DLL` | Display-card slot `OpenGLVendorName` |
+| Scope | Global (renames all cards' `OpenGLDriverName`, writes global MSOGL) | One display-card slot only; no global change, no deletions |
+| Effect | Requires **reboot** on first use | No reboot; kept after registration |
+| Backup / read-back | None (saves a `_OpenGLDriverName` copy) | File backup + read-back verification + six gates |
+| DirectX selection | Writes `HKCU\...\DirectX\UserGpuPreferences` | Does not touch DirectX |
+
+In one line: **the road was built by Microsoft (path matches character-for-character); the turn we made on it is ours** (value name + single slot + no reboot + backup/verify). Four similar open-source projects (select_default_GPU / gpu-selector / TeslaCMP / GLGpuSelect) use none of them `OpenGLVendorName` — "nobody uses it" ≠ "it doesn't work", just that this path is obscure.
+
+### 2.5 The debate with another AI (recorded as-is)
+
+Another AI argued `OpenGLVendorName` is only a historical patch for old AMD driver load failures, not a card-selection switch, and that only `OpenGLDriverName` selects the card. Verdict: **path layer — they were right, we concede** (official docs indeed describe `Class\{GUID}\0000` + `OpenGLDriverName`); **value-name layer — they eventually conceded it does not hold** (their final stance: "only claim the local A/B is valid"). Microsoft's 0 hits confirm the key is undocumented, but **silence is not denial**.
+
+### 2.6 Timeline (to the minute; measured vs inferred)
+
+| Time | Event | Kind |
+|---|---|---|
+| 12-06 19:07 | Screen-offline success `gl=cuda=V100 / interopFails=0`, **no ICD written yet** (Route A) | measured |
+| 12-10 16:37 | Stock baseline `GL_RENDERER=AMD Radeon RX 580`; backup AMD slot `OpenGLVendorName=atio6axx.dll` (REG_MULTI_SZ, 2 duplicates) | measured |
+| 12-10 17:00 | Set `OpenGLVendorName→nvoglv64.dll` → GL lands on V100, Resolve runs (Route B born) | measured |
+| 12-10 (later) | rollback with wrong `-Type String` → error 126 incident | measured |
+| 12-11 03:15 | ICD changed to "keep after registration" | design decision |
+| 12-11 | Verbatim check: Microsoft doc has 0 hits for `OpenGLVendorName` | measured |
+| 12-12 14:55–14:58 | Six-source cross-check of path layer; we concede path matches official | measured |
+| 12-14 14:1x | Timeline verification: 19:07 success unrelated to ICD; two independent mechanisms confirmed | measured |
+
+Full evidence archive (including falsified conclusions and who falsified them): `辨析-OpenGLVendorName是不是选卡开关-证据链-2026-12-11.md`.
+
+## 3. Architecture
+
+Core + CLI + WebView2 GUI; GUI and CLI **share one set of criteria**.
 
 | Layer | Directory | Responsibility |
 |---|---|---|
-| DetectCore | `src/Wbh.Core/Detect/` | Read-only detection of hardware / compute card / virtual display / license / streaming, single `Status()` pipeline |
-| ResolveHealthCore | `src/Wbh.Core/Detect/` | Live session GL/FULL criteria: session slicing by `BMD_BUILD_UUID`, Zako by `use_vdd`, launch ownership |
-| DisplayCore | `src/Wbh.Core/Detect/` | Virtual display planning: veto gates → real signals → scenario weights → scoring |
-| DisplaySafety | `src/Wbh.Core/Detect/` | Streaming safety gate: `CanTouchZako`, `StreamModeLocked`, `AnyStreamActive` |
-| LaunchCore | `src/Wbh.Core/Launch/` | Launch Resolve, wait for context settlement, GL verdict, black-screen notice, token-based stream stop |
-| GuardCore | `src/Wbh.Core/Guard/` | Global hotkey guard, watchdog, exit-all-streaming |
-| CleanCore | `src/Wbh.Core/Clean/` | Virtual display cleanup, restore, smart disable-all (keeps Zako while streaming) |
-| SunshineApi | `src/Wbh.Core/Sunshine/` | Local-token Sunshine session query/stop (fresh read, offline-capable, no account password) |
-| CLI | `src/Wbh.App/Cli.cs` | Prints Core results only, no criteria |
-| GUI | `toolbox/index.html` + `src/Wbh.App/MainWindow.xaml.cs` | WebView2 host, `toolbox.local` virtual mapping |
+| DetectCore | `src/Wbh.Core/Detect/` | Read-only hardware/card/virtual-display/license/streaming detection |
+| ResolveHealthCore | `src/Wbh.Core/Detect/` | Live session GL/FULL criteria (session slicing, `use_vdd`, launch ownership) |
+| DisplayCore | `src/Wbh.Core/Detect/` | Virtual display planning |
+| DisplaySafety | `src/Wbh.Core/Detect/` | Streaming safety gate |
+| LaunchCore | `src/Wbh.Core/Launch/` | Launch, context settling, GL verdict, token-based stream stop |
+| GuardCore | `src/Wbh.Core/Guard/` | Hotkey guard, watchdog, exit-all-streaming |
+| CleanCore | `src/Wbh.Core/Clean/` | Virtual display cleanup/restore/smart disable-all |
+| DisplayCacheCore | `src/Wbh.Core/Clean/` | Display cache cleanup (EDID / CRU / topology), physical-screen rescue |
+| SunshineApi | `src/Wbh.Core/Sunshine/` | Local-token Sunshine session query/stop |
+| CLI / GUI | `src/Wbh.App/` | CLI prints Core results only; GUI hosts WebView2 |
 
-Driver assets ship in `toolbox/vdd/` (MTT) and `toolbox/vdd/zako/` (Zako); the build copies them to `vdd\` next to the exe.
+## 4. Install and build
 
----
+> **Portable, no installer**: zip only — extract and run, delete to remove.
 
-## 3. Install and build
+1. Download the latest `wbh-v100.0-win-x64.zip` from [Releases](https://github.com/difaandailisi/new-net8-davinci-nvidia-compute-toolbox/releases)
+2. Extract anywhere (**avoid `C:\Program Files`**)
+3. Run `wbh.exe`; UAC appears — admin rights are required
+4. Prerequisite: **WebView2 Runtime**
 
-### 3.1 Just run it (recommended for users)
+Build from source: `dotnet build wbh.sln -c Release` with .NET 8 SDK. **Missing MD files will not break the build** — all `None Include` entries have `Exists()` conditions (verified in an isolated tree).
 
-> **Portable, no installer**: distributed as a zip — extract and run, delete to remove. No registry writes, no services, **no setup.exe**. A driver/display-topology tool benefits from a fully deletable directory; updates are an overwrite-extract.
+## 5. GUI usage
 
-1. Download the latest `wbh-v2.0-win-x64.zip` from [Releases](https://github.com/difaandailisi/new-net8-davinci-nvidia-compute-toolbox/releases)
-2. Extract anywhere (**avoid `C:\Program Files`** — driver install and log writing may need directory permissions)
-3. Double-click `wbh.exe`; UAC appears on first run — admin rights are required (driver install / display topology changes)
-4. Prerequisite: **WebView2 Runtime** (built into Windows 11 and newer Win10; otherwise install [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) once)
+- **Home**: environment status, GL placement (last launch + live session), one-click launch, live log
+- **Detect center**: status, diagnostics, update check, history
+- **More tools**: grouped actions; **advanced items on the four-tier unlock ladder**
+- **Smart launch** (new home, zero virtual display): Route A when a physical screen is online with no streaming; collects manager-ready + GL-on-compute evidence into the launch detail page
+- **UI-scale hint**: every confirmed launch writes a clipboard hint "set display scale to 100% for correct Resolve UI" — Resolve's "Auto" UI scale follows **screen resolution**, so dual virtual displays move buttons to the second screen; visible via `Ctrl+V` on the host
+- **VM-game physical-screen rescue** (More Tools, tier-4 unlock, no second confirm): clears all EDIDs (**including the physical screen**), CRU overrides and three topology caches → audit → auto-reboot in 10 s (`shutdown /a` cancels). CLI: `wbh.exe displaycache rescue --apply`, see CLI guide §11a.
 
-### 3.2 Build from source (developers)
+Global hotkeys (`Ctrl+Shift+Alt+L` toggle disable-all/restore; `Ctrl+Shift+Alt+X` emergency recovery) are registered by the guard process only.
 
-Environment: Windows + .NET SDK 8.0 (version in `global.json`).
+## 6. Permissions and security
 
-```bash
-git clone https://github.com/difaandailisi/new-net8-davinci-nvidia-compute-toolbox.git
-cd new-net8-davinci-nvidia-compute-toolbox
-dotnet build wbh.sln -c Release
-```
+- exe carries **requireAdministrator** manifest; ICD registry write also needs admin
+- Read-only commands don't change the system; write actions require explicit `--apply`
+- Sunshine stream stop uses the **local token**, read fresh, offline-capable, **no account password stored**
+- **ICD writes use REG_MULTI_SZ with backup**: wrong type triggers error 126, covered by regression tests
+- **VM-game physical-screen rescue force-reboots in 10 s** — save your work first; `shutdown /a` cancels
 
-Output: `src/Wbh.App/bin/Release/net8.0-windows/` — exe + dll + `toolbox\` + `vdd\`. NuGet sources are in `NuGet.config`.
+## 7. FAQ / deployment / behind the scenes
 
-> If `wbh.exe` is running, the build may lock a DLL (MSB3027) — close the toolbox window first.
+See the Chinese section §7–§9 for FAQ, clean-machine checklist, and the video walkthrough with diagrams. Key point: the video describes the **historical** 12-06 screen-offline route; the current tool's main line is the **ICD route** (§2).
 
-> Missing MD files will not break the build: every `None Include` in `Wbh.App.csproj` has an `Exists()` condition, so missing files are simply skipped.
+## 8. CLI
 
----
+The CLI only prints Core results. Full commands in **[CLI_COMMAND_GUIDE-new.md](CLI_COMMAND_GUIDE-new.md)** (display-cache commands in §11a).
 
-## 4. GUI usage
-
-- **Home**: environment status, "GL placement · last launch" + "live session status", one-click launch, progress and live log
-- **Detect center**: status, diagnostics, binding hints, update check, history; GL rows distinguish last-launch from live session
-- **More tools**: grouped action list — display setup, headless streaming, fine-grained virtual display control, guard and cleanup; sub-page back always returns to More Tools
-- All write operations default to **DryRun** and require explicit confirmation
-
-### 4.1 Global hotkeys
-
-> Hotkeys are registered by the **guard process** (`wbh.exe guard watch`), not by the main GUI. Launch Resolve from the toolbox or enable the guard first; otherwise the hotkeys are inactive.
-
-| Hotkey | Behavior |
-|---|---|
-| `Ctrl+Shift+Alt+L` | Toggle disable-all/restore virtual displays: keeps Zako if used by a `use_vdd=true` Sunshine session, disables the rest (MTT/UU/Honor); conservative keep on read failure. Does not kill Resolve or touch driver packages |
-| `Ctrl+Shift+Alt+X` | Emergency recovery: kill Resolve, `DisplaySwitch /extend` restore physical screen, destroy Zako monitor, disable MTT |
-
-**"Exit all streaming" action**: stops the Sunshine session via local token, prompts manual disconnection for UU/Honor (no API), **unconditionally disables all four virtual display types**, and clears the toolbox stream-mode flag.
-
-**"Generic virtual-display streaming"**: the 00:15 verified route — disable display GPU → bind Zako to compute GPU → launch without exclusive mode → restore display GPU 10s after project manager. **Briefly interrupts Sunshine streaming** (token stop, resolution restored afterwards at fixed 60 Hz), **does not clear the screen** after launch. Experimental; disables the physical display GPU.
-
-Launch modes: `Normal`, `Auto`, `AutoClean`, `Preview` (decision only), `Headless` (streaming).
-
----
-
-## 5. Permissions and security
-
-- The exe carries a **requireAdministrator** manifest; UAC will prompt
-- After elevation the current directory may become `System32`; all paths are resolved via `AppContext.BaseDirectory`
-- **Read-only commands** (`status` / `probe` / `display plan` / `display safety`) do not change the system; write actions require explicit `--apply`
-- Stopping Sunshine streaming uses the **local token** `local-auth.token`, read fresh on every call — offline-capable, **no account password required or stored**
-- Driver installation invokes `pnputil.exe` and bundled `nefconw.exe`; installing Zako imports a cert into Trusted Root — make sure you trust the driver source
-- **Disable-all only disables device instances, never driver packages** — disabling the virtual display driver itself has caused hard system freezes on this machine
-
----
-
-## 6. FAQ
-
-**Q: `GPU memory is full` but memory isn't full?**
-A: Cross-card interop failure. Use `wbh.exe status --json` and inspect `health`: it slices the live session for the **current** GL/FULL status; `gl_context` is only the last-launch historical value.
-
-**Q: Home says "Resolve not running" while it is?**
-A: Mixing an old exe/DLL with new HTML causes this; restart the toolbox. A manually launched Resolve is marked "not launched by this toolbox (observation only)".
-
-**Q: Hotkeys do nothing?**
-A: Hotkeys live only in the guard process. Use a launch button or enable the guard first.
-
-**Q: `display bind` does nothing when clicked?**
-A: Write operations default to DryRun; add `--apply` or confirm twice in the GUI.
-
-**Q: Headless streaming reports `VDD-NOT-READY`?**
-A: Requires an already-enabled Zako/MTT virtual display (Sunshine creates Zako). A UU privacy screen doesn't count — start streaming from the client first.
-
-**Q: MSB3027 DLL locked at build time?**
-A: Close the running wbh.exe window before building.
-
-**Q: Is Python still needed?**
-A: No. Zako control is C# P/Invoke; Python is only an optional informational field.
-
----
-
-## 7. Bare-machine deployment checklist
-
-- OS: Windows 10/11 x64
-- Runtime: WebView2 Runtime (built into most systems)
-- Privileges: administrator (UAC elevation)
-- Driver assets: shipped in the zip (`vdd\` and `vdd\zako\`), no separate Sunshine install needed
-- Network: only the update check needs internet; everything else works offline
-
----
-
-## 8. Behind the scenes: the video walkthrough (why FULL happens)
-
-### 8.1 Why headless compute cards trigger the fake "GPU memory is full" error
-
-**Bottom line:** the FULL is not real memory exhaustion (a 16 GB card is often using only 3 GB). It is DaVinci **mistranslating** a different failure into that message.
-
-A headless card (V100 / Tesla / SXM2) has no HDMI/DVI — it can compute but cannot draw. The physical monitor hangs off a display card (e.g. RX580). Playing one frame takes two pipelines — CUDA computes it and OpenGL draws it into the preview window — and their handoff is called **interop** (`cuGraphicsGLRegisterImage`).
-
-**Iron rule: compute and display must be the same card for interop to succeed.** The factory (CUDA) is on the V100, the painter (OpenGL) on the RX580 — Windows returns `cudaErrorOperatingSystem`, and DaVinci misreports it as "GPU memory is full".
-
-**Diagram 1 · The real cause of fake FULL**:
-
-![Diagram 1 · The real cause of fake FULL](video-handoff/diagram-1-fake-full.svg)
-
-**The breakthrough: the GL landing spot is decided by "which screens are online at the moment of startup".** Experiments ruled out window position and the GPUDetect primary-GPU flag. The two approaches diverge here:
-
-| Approach | Method | Cost |
-|---|---|---|
-| **UU virtual display** | Disables the RX580 driver so the whole card leaves the system | Any display-mode jitter desyncs context and window → black screen |
-| **This repo's approach** | Keeps the RX580 driver enabled; uses `DisplaySwitch /external` to take the physical screen offline → GL pinned to V100 → wait for the 4th context → `/extend` restores | Order is strict; never disable the virtual display driver itself |
-
-In one line: **UU makes the card disappear; we make the screen go offline.** The context is fixed once at startup.
-
-**Diagram 2 · Where UU and our approach diverge**:
-
-![Diagram 2 · Where UU and our approach diverge](video-handoff/diagram-2-branch.svg)
-
-**Three-party timeline and four failure paths.** We control the order: single-screen → launch → wait for GL on V100 → wait for the 4th context → restore dual screens. Four failed paths: disabling RX580, moving the window, rebooting to remember position, restoring dual screens too early; waiting for the 4th context succeeded. **The line between success and failure is "that one second at startup".**
-
-**Diagram 3 · Three-party timeline at startup**:
-
-![Diagram 3 · Three-party timeline at startup](video-handoff/diagram-3-timeline.svg)
-
-**Diagram 4 · Four failure paths and the eventual success**:
-
-![Diagram 4 · Four failure paths and the eventual success](video-handoff/diagram-4-failures.svg)
-
-**Four prerequisites:** ① one headless card for CUDA + one card with an output for display; ② the virtual display driver impersonates the compute card model (`friendlyname` in `vdd_settings.xml`); ③ never disable the virtual display driver itself; ④ the order is fixed and Resolve must not be restarted. **Boundary:** what matters is not "whether the compute card has HDMI", but "whether the online screen at startup is attached to the card running CUDA".
-
-### 8.2 Documents and assets (video-handoff/)
-
-| File | Contents |
-|---|---|
-| [START-HERE.md](video-handoff/START-HERE.md) | Start card: reading order, asset paths, pitfalls, tool status |
-| [HANDOFF.md](video-handoff/HANDOFF.md) | Handoff status: goal, completed work, key decisions, open questions |
-| [VIDEO-CONTENT.md](video-handoff/VIDEO-CONTENT.md) | Content pack: transcript (L), expression red lines (M), boundary Q&A (N), raw logs (I) |
-| [SCRIPT-STORYBOARD.md](video-handoff/SCRIPT-STORYBOARD.md) | 6–8 min deep-dive script + storyboard (final) |
-| [diagram-1-fake-full.svg](video-handoff/diagram-1-fake-full.svg) | Diagram 1: real cause of fake FULL |
-| [diagram-2-branch.svg](video-handoff/diagram-2-branch.svg) | Diagram 2: UU vs our approach |
-| [diagram-3-timeline.svg](video-handoff/diagram-3-timeline.svg) | Diagram 3: three-party timeline at startup |
-| [diagram-4-failures.svg](video-handoff/diagram-4-failures.svg) | Diagram 4: four failure paths and success |
-
----
-
-## 9. CLI
-
-The CLI only prints Core results. Full commands, options, defaults, exit codes and examples are in **[CLI_COMMAND_GUIDE-new.md](CLI_COMMAND_GUIDE-new.md)**.
-
----
-
-## 10. Credits
-
-This project stands on these open-source and community works:
+## 9. Credits
 
 - **Fork track**: Zako VDD — [qiin2333/zako-vdd](https://github.com/qiin2333/zako-vdd); Foundation Sunshine — [qiin2333/Sunshine-Foundation](https://github.com/qiin2333/Sunshine-Foundation)
 - **Official track**: MTT VDD — [VirtualDrivers/Virtual-Display-Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver); upstream Sunshine — [LizardByte/Sunshine](https://github.com/LizardByte/Sunshine)
+- ICD corroboration: 2012 rush-zone post, 2023 Bahamut post
 - Author and community: 水芙的达芬奇 (Bilibili), [difaandailisi/new-net8-davinci-nvidia-compute-toolbox](https://github.com/difaandailisi/new-net8-davinci-nvidia-compute-toolbox)
 
----
-
-## 11. License
+## 10. License
 
 MIT — see [LICENSE](LICENSE).
