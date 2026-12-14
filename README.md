@@ -56,6 +56,8 @@
 ## 2. OpenGL ICD 技术说明（从官方机制到本机实测，完整可复核）
 
 > 本工具箱开源。这一章把「OpenGL ICD 是什么 / 官方怎么设计 / 为什么无头卡会选错卡 / 我们查明了什么 / 与旧版选卡 BAT 的区别 / 怎么自己复现」全部写清楚。所有结论标注来源：【官方】微软一手文档、【第三方】公开原帖、【实测】本机对照实验、【推断】未实测的推测。目标是让任何人和后续 AI **搜到就能懂、照着就能验**。
+>
+> 📖 **深度阅读（中英双语）**：[《Windows 上把 OpenGL 指定到某张显卡：机制、官方依据与实操》](Windows_OpenGL_ICD_选卡完整说明.md) —— 官方四步加载流程、官方八键全名单（含 Wow）、两条路线逐键对照、10 条可查证据清单、风险与回退。本章是速查版，那份是完整版。
 
 ### 2.1 先搞懂 ICD：OpenGL 是怎么找到"该用哪张卡的驱动"的
 
@@ -88,6 +90,34 @@
 **官方推荐的做法**是：显卡驱动安装程序**自动**往自己的槽位注册 ICD（VirtualBox 等软件 ICD 也照此办理），并明确建议**不要手工改注册表**——重装驱动是它给的通用排障方案。
 
 **一条必须说清的事实**：微软这篇文档里 **`OpenGLVendorName` 出现 0 次**（我用 curl 抓了 zh-cn 与 en-us 两个版本、去标签后逐字计数，不是看摘要）。也就是说——官方记载的是 **per-adapter 槽位架构 + `OpenGLDriverName` 这条正门**；`OpenGLVendorName` 是一个**未被文档记载（undocumented）**的键。本工具箱从未声称"官方写了这个键"，我们走的是**同架构下实测撞出来的一条侧门**。
+
+### 2.2b 官方加载四步流程 + 八键全名单（含 Wow）
+
+微软文档描述的 OpenGL 运行时确定并加载 ICD 的**四步流程**（`D3DKMTQueryAdapterInfo` 配 `KMTQAITYPE_UMOPENGLINFO`）：
+
+1. 调 `D3DKMTQueryAdapterInfo`，在 `D3DKMT_QUERYADAPTERINFO.Type` 设 `KMTQAITYPE_UMOPENGLINFO`，取得 ICD 的**名称 / 版本 / 标志**；
+2. 检查返回的 ICD **版本号**，验证其版本；
+3. 用 ICD 的**名称**加载该 ICD；
+4. 初始化对 ICD **函数表**的访问权。
+
+`KMTQUERYADAPTERINFOTYPE` 枚举页说明：`pPrivateDriverData` 指向 `D3DKMT_OPENGLINFO`，非 DirectX 应用可用此名称直接调 ICD（但不推荐）。
+
+**官方在 `...\Class\{Adapter GUID}\0000\` 下记载的八个键**（32 位 Vista 显示驱动为例）：
+
+| 条目 | 类型 | 官方说明 |
+|---|---|---|
+| `UserModeDriverName` | REG_SZ | D3D 用户模式显示驱动名（D3D 呈现必需，无论是否支持 OpenGL ICD） |
+| `OpenGLDriverName` | REG_SZ | **OpenGL ICD 的名称**（如 `Mydriver.dll`） |
+| `OpenGLVersion` | REG_DWORD | 运行时用于验证 ICD 的版本号 |
+| `OpenGLFlags` | REG_DWORD | 位掩码：bit0 `0x1`=兼容性；bit1 `0x2`=调 ICD 交换缓冲区前不调 finish |
+| `UserModeDriverNameWow` | REG_SZ | 64 位机上 32 位驱动对应项 |
+| `OpenGLDriverNameWow` | REG_SZ | 同上 |
+| `OpenGLVersionWow` | REG_DWORD | 同上 |
+| `OpenGLFlagsWow` | REG_DWORD | 同上 |
+
+**这八键是官方全名单——里面没有 `OpenGLVendorName`，也没有 `OpenGLVendorNameWow`。** 这是 §2.2 "0 次命中"的更精确版本：官方名单是封闭的八键，我们用的第九个键（VendorName）在名单之外。
+
+Khronos 论坛 NVIDIA 的 Detlef Roettger 对机制的解读：「`opengl32.dll` 来自微软，含软件 OpenGL 1.1 实现**以及加载 ICD 的机制**；厂商 ICD 随驱动安装，应用链接 `opengl32.lib`→加载 `opengl32.dll`→它在运行时加载 GPU 厂商的 ICD。」一句话：**opengl32.dll 是转发层，真正干活的是厂商 ICD DLL**——这就是 §2.1 流程图的官方出处。
 
 ### 2.3 公开世界里"选 OpenGL 用哪张卡"的八类办法（全网调研）
 
@@ -168,6 +198,8 @@ Windows 的 WGL / OpenGL **没有一个官方的选卡 API**。所以所有办�
 | DirectX 选卡 | 写 `HKCU\Software\Microsoft\DirectX\UserGpuPreferences` | 不碰 DirectX；靠屏在线状态 + ICD 决定 GL 落点 |
 
 **我们相对旧 BAT 更新了什么**：① 从"全局破坏 + 删所有卡的键"改成"**只动亮机卡一个槽**"（影响面从整机缩到一张卡）；② 从"**必须重启**"改成"**免重启、注册后保持**"；③ 从"无备份"改成"**写前备份文件 + 写后回读校验 + 六道门禁**"；④ 明确并固化了 **REG_MULTI_SZ 类型铁律**（旧 BAT 用 `OpenGLDriverName` REG_SZ，不会踩这个坑；我们这个键踩过，已写进测试）。
+
+**官方路子（旧 BAT）自身有两个硬限制**（select_default_GPU 项目自述）：① 装了 **GLOn12（OpenCL™ and OpenGL® Compatibility Pack）优先级更高，官方路子失效**；② **Intel 核显不支持**。这正是本工具选择单槽 `OpenGLVendorName` 旁路的原因之一。至于"官方路子能不能修 FULL"——机制上它同样是把 GL 指向 N 卡，理论上可行，代价是全局+重启+上述限制，且本机未实测，详见深度阅读文件（§2.6 证据表第 9 条）。
 
 GitHub 上四个同类开源项目（select_default_GPU / gpu-selector / TeslaCMP / GLGpuSelect）**没有一个**用 `OpenGLVendorName`——"没人用"不等于"不生效"，只说明这条路冷门（见 §2.3：这一领域 undocumented hack 本就是常态）。
 
@@ -402,6 +434,7 @@ A：不需要。Zako 控制已用 C# P/Invoke 重写，Python 仅作为可选信
 | [SCRIPT-STORYBOARD.md](video-handoff/SCRIPT-STORYBOARD.md) | 深度版逐字稿 + 分镜表（历史路线 A 叙事） |
 | [SCRIPT-FINAL-三层反转版.md](video-handoff/SCRIPT-FINAL-三层反转版.md) | 三层反转版定稿候选（视频讲法基于历史路线 A，时序差见 §2.9） |
 | [HANDOFF-DELTA-2026-12-13.md](video-handoff/HANDOFF-DELTA-2026-12-13.md) | 交接缺口补全：十处会踩空的地方 + 优先级 |
+| [Windows_OpenGL_ICD_选卡完整说明.md](Windows_OpenGL_ICD_选卡完整说明.md) | ★ 深度阅读（中英双语）：官方四步流程、八键全名单、10 条证据清单、GLOn12/Intel 限制与回退 |
 | [diagram-1-fake-full.svg](video-handoff/diagram-1-fake-full.svg) | 图1：假 FULL 的真实原因 |
 | [diagram-2-branch.svg](video-handoff/diagram-2-branch.svg) | 图2：两条独立路线 A/B |
 | [diagram-3-timeline.svg](video-handoff/diagram-3-timeline.svg) | 图3：ICD 选卡机制链 |
@@ -461,6 +494,8 @@ MIT — 见 [LICENSE](LICENSE)。
 ## 2. OpenGL ICD technical disclosure (from official mechanism to local verification)
 
 > This project is open source. This chapter explains **what an OpenGL ICD is / how Microsoft designed it / why a headless card picks the wrong one / what we verified / how it differs from the legacy select-GPU BAT / how to reproduce it**. Every claim is tagged: 【Official】Microsoft docs, 【Third-party】public posts, 【Measured】local A/B tests, 【Inferred】untested. Goal: anyone (or any AI) can search this, understand it, and verify it.
+>
+> 📖 **Deep read (bilingual CN/EN)**: [Windows OpenGL GPU selection: mechanism, official basis and practice](Windows_OpenGL_ICD_选卡完整说明.md) — the official 4-step loading flow, the full eight-key list (incl. Wow), a key-by-key two-route comparison, a 10-source evidence table, risks and fallback. This chapter is the quick reference; that file is the complete version.
 
 ### 2.1 What an ICD is and how OpenGL picks a GPU
 
@@ -479,6 +514,23 @@ app → opengl32.dll (shim) → read registry: which ICD? → LoadLibrary(that D
 - Values: `OpenGLDriverName` (REG_SZ), `OpenGLVersion` (REG_DWORD), `OpenGLFlags` (REG_DWORD), plus `*_Wow` for 32-bit. Display adapter class GUID: `{4D36E968-E325-11CE-BFC1-08002BE10318}`; each GPU gets a slot `\0000`, `\0001`, …
 - **Official recommendation**: the driver installer registers its own ICD automatically; do **not** hand-edit the registry; reinstalling the driver is their generic fix.
 - **Key fact**: `OpenGLVendorName` appears **0 times** in that document (counted verbatim in zh-cn and en-us). Official docs describe the **per-adapter slot architecture + `OpenGLDriverName` (the front door)**; `OpenGLVendorName` is **undocumented**. We never claimed Microsoft wrote it — we use a side door in the same architecture, found by experiment.
+
+### 2.2b Official four-step loading flow + full eight-key list (incl. Wow)
+
+Microsoft's described flow by which the OpenGL runtime locates and loads an ICD (`D3DKMTQueryAdapterInfo` with `KMTQAITYPE_UMOPENGLINFO`):
+
+1. Call `D3DKMTQueryAdapterInfo` with `KMTQAITYPE_UMOPENGLINFO` in `D3DKMT_QUERYADAPTERINFO.Type` to obtain the ICD's **name / version / flags**;
+2. Check the returned ICD **version**;
+3. Load the ICD using its **name**;
+4. Initialize access to the ICD's **function table**.
+
+The `KMTQUERYADAPTERINFOTYPE` page notes `pPrivateDriverData` points to a `D3DKMT_OPENGLINFO`; non-DirectX apps may call the ICD directly by this name (not recommended).
+
+**The eight keys Microsoft documents under `...\Class\{Adapter GUID}\0000\`** (32-bit Vista display driver example): `UserModeDriverName` (REG_SZ, D3D UMD name), `OpenGLDriverName` (REG_SZ, ICD filename), `OpenGLVersion` (REG_DWORD), `OpenGLFlags` (REG_DWORD: bit0 `0x1` compatibility; bit1 `0x2` skip ICD finish before swapbuffers), plus the Wow counterparts `UserModeDriverNameWow` / `OpenGLDriverNameWow` / `OpenGLVersionWow` / `OpenGLFlagsWow` (for 32-bit drivers on 64-bit Windows).
+
+**These eight are the official full list — `OpenGLVendorName` and `OpenGLVendorNameWow` are not in it.** That is the precise version of §2.2's "0 hits": the official list is a closed set of eight keys; the ninth key we use (VendorName) is outside it.
+
+Khronos forum (NVIDIA's Detlef Roettger): "`opengl32.dll` comes from Microsoft and contains the software OpenGL 1.1 implementation **plus the mechanism to load ICDs**; vendor ICDs ship with drivers, apps link `opengl32.lib` → load `opengl32.dll` → it loads the GPU vendor's ICD at runtime." In short: **opengl32.dll is the shim; the vendor ICD DLL does the real work** — the official source of the §2.1 flow.
 
 ### 2.3 Eight public ways to pick the OpenGL GPU (literature survey)
 
@@ -553,6 +605,8 @@ Six independent sources confirm the path character-for-character, so it is not i
 | Effect | requires **reboot** on first use | no reboot; kept after registration |
 | Backup / read-back | none (saves a `_OpenGLDriverName` copy) | file backup + read-back verification + six gates |
 | DirectX selection | writes `HKCU\...\DirectX\UserGpuPreferences` | untouched; GL landing set by screen state + ICD |
+
+**The official route has two hard limits** (per the select_default_GPU project): ① if **GLOn12 (OpenCL™ and OpenGL® Compatibility Pack)** is installed it takes priority and the official route fails; ② **Intel integrated GPUs are unsupported**. These are part of why this toolbox uses the single-slot `OpenGLVendorName` side door. Whether the official route can fix FULL: mechanically it also points GL at the NVIDIA card so it should work in principle, but it costs global changes + reboot + the limits above, and has not been measured on this machine — see evidence item 9 in the deep-read file.
 
 **What we changed vs the old BAT**: ① global breakage → **one slot**; ② **reboot required** → **no reboot, persistent**; ③ no backup → **backup file + read-back + six gates**; ④ codified the **REG_MULTI_SZ type rule** (the old BAT uses REG_SZ `OpenGLDriverName`, so it never hit this pitfall; ours did and now tests for it). Four similar projects (select_default_GPU / gpu-selector / TeslaCMP / GLGpuSelect) use none of them `OpenGLVendorName` — "nobody uses it" ≠ "it doesn't work".
 
