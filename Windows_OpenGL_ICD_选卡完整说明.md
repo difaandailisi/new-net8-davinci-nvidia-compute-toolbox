@@ -6,6 +6,7 @@
 > 3. **实操方案**：官方路子（`OpenGLDriverName` + `MSOGL`）与 undocumented 旁路（`OpenGLVendorName`）对照
 >
 > 核心结论先给出：**路径层、机制层与微软官方文档完全一致；值名层分叉——官方名单是 `OpenGLDriverName`，`OpenGLVendorName` 不在官方名单内，属 undocumented 用法，靠本机实测。**
+> 补充：第四部分后附「官方接口里同一个东西的四个名字」——把 `OpenGLDriverName` / `D3DKMT_OPENGLINFO` / `UmdOpenGlIcdFileName` / `KMTQAITYPE_UMOPENGLINFO` 连同微软逐字引文钉死，回答"你那个键值在官方叫啥"。
 
 ---
 
@@ -121,6 +122,46 @@ Khronos 论坛中 NVIDIA 的 Detlef Roettger 的讲法：
 - ✅ 能说：路径同源、机制同源、效果同归，官方逐字背书
 - ❌ 不能说：`OpenGLVendorName` 是官方键（它不是）
 - ✅ 准确说法：**官方机制覆盖路径层，官方键名不覆盖值名层；值名层靠本机实测 + 两条社区实例**
+
+---
+
+## 第四部分补充 · 官方接口里同一个东西的四个名字（你那个键值在官方叫啥）
+
+前面说"值名层分叉"是散着的一句话。这一节把它钉死：**"这张卡的 OpenGL 厨师叫啥名"这件事，官方在不同层用四个不同名字描述它。**
+
+| 层级 | 官方名字 | 官方逐字描述 | 出处 |
+|---|---|---|---|
+| 注册表值名 | `OpenGLDriverName` | "The name of the OpenGL ICD. For example, if the OpenGL ICD is Mydriver.dll, the value of this entry is Mydriver.dll."（REG_SZ） | 微软《Loading an OpenGL Installable Client Driver》ff568203 |
+| 查询结果结构 | `D3DKMT_OPENGLINFO` | "The D3DKMT_OPENGLINFO structure describes OpenGL installable client driver (ICD) information." | Microsoft Learn《D3DKMT_OPENGLINFO structure》(d3dkmthk.h) |
+| 结构体字段 | `UmdOpenGlIcdFileName[MAX_PATH]` | "An array of wide characters that contains the file name of the OpenGL ICD." | 同上 |
+| 查询常量 | `KMTQAITYPE_UMOPENGLINFO` | "pPrivateDriverData points to a D3DKMT_OPENGLINFO structure that contains information about the OpenGL ICD. Non-DirectX applications can use this name to call the OpenGL ICD directly, although such usage is not recommended." | Microsoft Learn《KMTQUERYADAPTERINFOTYPE enumeration》 |
+
+官方结构体原文（逐字）：
+
+```cpp
+typedef struct _D3DKMT_OPENGLINFO {
+        WCHAR UmdOpenGlIcdFileName[MAX_PATH];
+  [out] ULONG Version;
+  [in]  ULONG Flags;
+} D3DKMT_OPENGLINFO;
+```
+（`Version` 官方描述 "The version of the OpenGL ICD."；要求：Windows Vista 起，头文件 d3dkmthk.h）
+
+> ⚠️ **纠错**：有说法称结构体里的 `Flags` 是"当前未使用"——**这不是微软原文**。Microsoft Learn 的 D3DKMT_OPENGLINFO 页在 `[in] Flags` 后**没有给出任何描述**，直接跳到 Requirements 段。"未使用"是把"页面没写"脑补成了"无用"。`OpenGLFlags` 的位含义实际写在注册表那一页：bit0 `0x1`=兼容性、bit1 `0x2`=调用 ICD 交换缓冲区函数前不调其 finish（见本文件第二部分）。两者同名但不是同一层，勿混。
+
+### 那 `OpenGLVendorName` 到底算什么——一句话钉死
+
+- **它扮演的角色，在官方接口里就是 `UmdOpenGlIcdFileName`**（对应注册表官方值 `OpenGLDriverName`）——即"OpenGL ICD 的文件名"。
+- **它用的名字 `OpenGLVendorName`，在微软官方文档、官方结构体、官方查询常量里一次都没出现**。
+- 换句话说：**东西是同一样东西（一个 ICD 的 DLL 路径），官方是打算从 `OpenGLDriverName` 这个格子读到它，我们是从 `OpenGLVendorName` 这个格子喂给它的。角色是官方角色，格子不是官方格子。**
+
+餐厅比喻版（讲给别人听不用背术语）：官方说"厨师名字写在『姓名』栏"，你把名字写在了『绰号』栏，接线员居然也照着绰号把人叫来了。门是官方的门，钥匙齿形是自己磨的。
+
+### 官方名字速查（谁追问就甩哪条）
+
+- 注册表值 → MSDN / Learn《加载 OpenGL 可安装客户端驱动程序》（ff568203）
+- 结构体与字段 → Microsoft Learn《D3DKMT_OPENGLINFO structure》
+- 查询常量 → Microsoft Learn《KMTQUERYADAPTERINFOTYPE enumeration》
 
 ---
 
