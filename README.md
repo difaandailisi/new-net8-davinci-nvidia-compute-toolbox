@@ -342,54 +342,70 @@ A：不需要。Zako 控制已用 C# P/Invoke 重写，Python 仅作为可选信
 
 ---
 
-## 9. 原理与视频串讲（为什么报 FULL）
+## 9. 原理图解（为什么报 FULL，以及现在怎么解决）
 
-### 9.1 为什么无头计算卡会出现达芬奇 full 报错
+> 四张图把 §1、§2 的机制画成图，便于快速理解。注意：这些图讲的是**当前完整认知**——两条路线并存、ICD 是主线。旧的"四条失败路"是历史演进（视频里会讲到），主线结论以本节和 §2 为准。
 
-**先给结论：** 这个 FULL 不是显存真的满了（16G 显存往往只用了 3G），而是达芬奇把另一个失败**错误翻译**成了这句话。
+### 9.1 假 FULL 的根因：算与显握不上手
 
-无头计算卡（V100 / Tesla / SXM2）没有 HDMI/DVI，只能算不能画；物理屏挂在显示卡（如 RX580）上，OpenGL 工位天然长在那块卡。达芬奇播放一帧要走两条流水线——CUDA 算帧（解码/调色/降噪）+ OpenGL 画进预览窗——两者交接叫 **interop**（底层 `cuGraphicsGLRegisterImage`）。
+**先给结论**：这个 FULL 不是显存真满了（16G 显存往往只用 3G），而是达芬奇把另一个失败**错误翻译**成了这句话。
 
-**铁律：算和显必须是同一张卡，interop 才握手成功。** 工厂（CUDA）在 V100、画师（OpenGL）在 RX580，跨了厂商，Windows 返回 `cudaErrorOperatingSystem`，达芬奇把它误译成 "GPU memory is full"。于是你看到 FULL、黑屏、停播，显存却一点没满。
+无头计算卡（V100 / Tesla / SXM2）没有 HDMI/DVI，只能算不能画；物理屏挂在显示卡（如 RX580）上。达芬奇播放一帧要走两条流水线——**CUDA 算帧**（解码/调色/降噪）+ **OpenGL 画进预览窗**——两者交接叫 **interop**（底层 `cuGraphicsGLRegisterImage`）。
 
-**图1 · 假 FULL 的真实原因**（CUDA 在 V100、OpenGL 在 RX580，interop 跨卡握手失败）：
+**铁律：算和显必须是同一张卡，interop 才握手成功。** 工厂（CUDA）在 V100、画师（OpenGL）在 RX580，跨了厂商，Windows 返回 `cudaErrorOperatingSystem`，达芬奇误译成 "GPU memory is full"。于是你看到 FULL、黑屏、停播，显存却没满。
+
+**图1 · 假 FULL 的真实原因**：
 
 ![图1 · 假 FULL 的真实原因](video-handoff/diagram-1-fake-full.svg)
 
-**破局点：GL 落点由"启动那一秒的屏 / ICD"决定。** 实验证明决定权既不在窗口位置（搬窗口已证伪），也不在 GPUDetect 的主 GPU 标记（认 V100 为主时 GL 照样落 RX580），而在 Resolve 启动瞬间 OpenGL 被解析到哪个 ICD / 哪张卡。两条路线在此分道扬镳（详见 §1）：UU 让卡消失、屏离线让系统 fallback、ICD 直接把 vendor 指向 NVIDIA。
+### 9.2 破局：两条独立路线，都能让算与显同卡
 
-**图2 · UU 与本方案的分叉**（启动那一刻的拓扑）：
+决定 GL 落点的，是**启动那一刻 OpenGL 被解析到哪张卡的 ICD**，不在窗口位置（搬窗口已证伪），也不在 GPUDetect 的主 GPU 标记（认 V100 为主时 GL 照样落 RX580）。先后发现两条独立机制：
 
-![图2 · UU 与本方案的分叉](video-handoff/diagram-2-branch.svg)
+| 路线 | 发现时间 | 机制 | 代价 / 优点 | 本工具地位 |
+|---|---|---|---|---|
+| **A · 屏离线** | 12-06 | `DisplaySwitch /external` 让物理屏离线 → 无主显示 GPU → 达芬奇 fallback 到 V100 | 物理屏黑约 40 秒、顺序严格 | 历史路线，视频主角 |
+| **B · OpenGL ICD** | 12-10 | 亮机卡槽写 `nvoglv64.dll` → OpenGL 调用转交 NVIDIA ICD → GL 落 V100 | 屏全程在线、免重启、可恢复 | **当前主线** |
 
-**三方时序与四条失败路。** 我们（脚本）控制顺序：切仅屏 → 启动 → 等 GL 落 V100 → 等第 4 个 context → 恢复双屏；Windows 只管屏在不在线；达芬奇只在启动那一秒建好 context，之后不再变。四条失败路：禁用 RX580（物理屏黑）、搬窗口（运行中改不了已建 context）、重启记位置（达芬奇不记）、切回双屏太早 18:52（撞上双屏初始化中途崩溃）；19:07 等第 4 个 context 建完才切，成功。**成败分界线在"启动那一秒"，不在播放时。**
+**图2 · 两条独立路线**（都能让 GL 落 V100，机制不同、互不顶替）：
 
-**图3 · 启动那一刻三方时序**：
+![图2 · 两条独立路线](video-handoff/diagram-2-branch.svg)
 
-![图3 · 启动那一刻三方时序](video-handoff/diagram-3-timeline.svg)
+12-06 19:07 那次成功走的是路线 A（日志 `gl=cuda=V100 / interopFails=0`，当时尚未写 ICD）；路线 B 是 12-10 才找到的、代价更小的另一条路。两者并存，B 不是对 A 的"纠错"，而是更优解。
 
-**图4 · 四条失败路与最终成功**：
+### 9.3 ICD 路线的机制链（对应 §2）
 
-![图4 · 四条失败路与最终成功](video-handoff/diagram-4-failures.svg)
+**图3 · ICD 是怎么把 OpenGL 引到 V100 的**：
 
-> ⚠️ 上述视频/图讲的是**历史演进**（12-06 屏离线路线 A）。当前工具的**主线已是 ICD 路线 B**（§2），无需再让屏离线。看视频时请留意这个时间差。
+![图3 · ICD 选卡机制](video-handoff/diagram-3-timeline.svg)
 
-### 9.2 文档与素材（video-handoff/）
+链路：`应用调 glBegin() → opengl32.dll 转发 → 读注册表亮机卡槽的 OpenGLVendorName=nvoglv64.dll → 加载 NVIDIA ICD → GL 落 V100 与 CUDA 同卡`。三条独立证据确认这个键真的被读：唯一变量 A/B（只改它 GL 落点就变）、error 126 事故（写错类型 opengl32 报模块找不到）、2012/2023 第三方原帖逐字描述同一机制。详见 §2.5。
+
+### 9.4 怎么判断"真的成功了"——别被假 SUCCESS 骗了
+
+**图4 · 真成功判据与常见误判**：
+
+![图4 · 真成功判据](video-handoff/diagram-4-failures.svg)
+
+- **真判据（两条都要）**：达芬奇日志出现 `Initialized OpenGL 4.5 on ... Tesla V100`，且**没有** `OpenGL context is not running on the GPU marked as Main Display GPU` 警告。
+- **不可信的自报**：工具箱自报 SUCCESS、`interop was initialized`、"找到主 GPU 了"——这些曾出现但 GL 仍在 AMD（假 GL）。
+- **慢启动别误判**：主界面可能 73 秒才起，固化等待若只有 60 秒会误报 MANAGER-TIMEOUT；GL 健康时给 90 秒宽限。
+- **成/败分界线**：在启动那一秒、不在播放时。context 一旦建好不再变——路线 A 等第 4 个 context，路线 B 靠 ICD 一开始就对。
+
+### 9.5 文档与素材（video-handoff/）
 
 | 文件 | 内容 |
 |---|---|
 | [START-HERE.md](video-handoff/START-HERE.md) | 启动卡：阅读顺序、素材路径、别重踩的坑、工具状态 |
 | [HANDOFF.md](video-handoff/HANDOFF.md) | 交接状态：任务目标、完成工作、关键决策、未决问题 |
-| [VIDEO-CONTENT.md](video-handoff/VIDEO-CONTENT.md) | 内容本体：逐字稿（L 节）、表达红线（M 节）、边界问答（N 节）、日志原文（I 节） |
-| [SCRIPT-STORYBOARD.md](video-handoff/SCRIPT-STORYBOARD.md) | 6–8 分钟深度版逐字稿 + 分镜表 |
-| [SCRIPT-FINAL-三层反转版.md](video-handoff/SCRIPT-FINAL-三层反转版.md) | 三层反转版定稿候选（视频讲法基于历史路线 A，与当前 ICD 主线的时序差见 §2.9） |
+| [VIDEO-CONTENT.md](video-handoff/VIDEO-CONTENT.md) | 内容本体：逐字稿、表达红线、边界问答、日志原文 |
+| [SCRIPT-STORYBOARD.md](video-handoff/SCRIPT-STORYBOARD.md) | 深度版逐字稿 + 分镜表（历史路线 A 叙事） |
+| [SCRIPT-FINAL-三层反转版.md](video-handoff/SCRIPT-FINAL-三层反转版.md) | 三层反转版定稿候选（视频讲法基于历史路线 A，时序差见 §2.9） |
 | [HANDOFF-DELTA-2026-12-13.md](video-handoff/HANDOFF-DELTA-2026-12-13.md) | 交接缺口补全：十处会踩空的地方 + 优先级 |
 | [diagram-1-fake-full.svg](video-handoff/diagram-1-fake-full.svg) | 图1：假 FULL 的真实原因 |
-| [diagram-2-branch.svg](video-handoff/diagram-2-branch.svg) | 图2：UU 与本方案的分叉 |
-| [diagram-3-timeline.svg](video-handoff/diagram-3-timeline.svg) | 图3：启动那一刻三方时序 |
-| [diagram-4-failures.svg](video-handoff/diagram-4-failures.svg) | 图4：四条失败路与最终成功 |
-
----
+| [diagram-2-branch.svg](video-handoff/diagram-2-branch.svg) | 图2：两条独立路线 A/B |
+| [diagram-3-timeline.svg](video-handoff/diagram-3-timeline.svg) | 图3：ICD 选卡机制链 |
+| [diagram-4-failures.svg](video-handoff/diagram-4-failures.svg) | 图4：真成功判据与常见误判 |
 
 ## 10. CLI
 
@@ -614,7 +630,14 @@ Global hotkeys (`Ctrl+Shift+Alt+L` toggle disable-all/restore; `Ctrl+Shift+Alt+X
 
 ## 7. FAQ / deployment / behind the scenes
 
-See the Chinese section §7–§9 for FAQ, clean-machine checklist, and the video walkthrough with diagrams. Key point: the video describes the **historical** 12-06 screen-offline route; the current tool's main line is the **ICD route** (§2).
+### 7.1 Why FULL happens, in diagrams
+
+- **Fake FULL root cause** — CUDA computes on the V100, OpenGL draws on the RX580; cross-GPU interop fails (`cudaErrorOperatingSystem`) and Resolve misreports "GPU memory is full". [Diagram 1](video-handoff/diagram-1-fake-full.svg)
+- **Two independent routes** — A (screen offline, 12-06) and B (OpenGL ICD, 12-10) both land GL on V100; B is now the main line and keeps the screen online. [Diagram 2](video-handoff/diagram-2-branch.svg)
+- **How ICD selects the GPU** — app → `opengl32.dll` → registry slot `OpenGLVendorName=nvoglv64.dll` → NVIDIA ICD → GL on V100. [Diagram 3](video-handoff/diagram-3-timeline.svg)
+- **Real success criteria** — trust only Resolve's log (`Initialized OpenGL ... Tesla V100` + no Main-Display-GPU warning), not the toolbox's self-reported SUCCESS. [Diagram 4](video-handoff/diagram-4-failures.svg)
+
+The Chinese §7–§9 has the full FAQ, clean-machine checklist and asset table. The video/storyboard describes the **historical** 12-06 screen-offline route; the current tool's main line is the **ICD route** (§2).
 
 ## 8. CLI
 
