@@ -49,55 +49,113 @@
 
 **核心判据（一句话）**：决定 GL 落点的是「启动那一秒 OpenGL 被解析到哪个 ICD / 哪张卡」，而不是「有没有一块绑了算卡的虚拟屏」。绑卡 ≠ 只剩算卡屏——亮机卡没禁照样双屏、照样假 FULL。
 
-> **时序诚实说明**：12-06 19:07 那次成功是路线 A（日志 `gl=cuda=V100 / interopFails=0`，当时尚未写 ICD），**不是**靠 ICD；ICD 是 12-10 才发现的**另一条**更优雅的路。网上/视频里"归错功劳"的说法对此不成立——那里是真赢，只是代价大。
+> **两条路线的时间差**：12-06 19:07 那次成功走的是路线 A（日志 `gl=cuda=V100 / interopFails=0`，当时尚未写 ICD）；ICD 路线 B 是 12-10 才发现、代价更小的另一条路。两者是先后发现的独立机制，详见 §2.9 时间线。
 
 ---
 
-## 2. OpenGL ICD 技术说明（官方出处 / 路径键值 / 本工具箱方法 / 与旧 BAT 对比）
+## 2. OpenGL ICD 技术说明（从官方机制到本机实测，完整可复核）
 
-> 本工具箱是开源项目。下面把**微软官方文档逐字记载**、**本工具箱实际写入**、以及**与旧版选择显卡 BAT 的区别**全部列明，供任何人复核与检索。不回避争议——**路是官方修的，我们在路上做的转向是自己的。**
+> 本工具箱开源。这一章把「OpenGL ICD 是什么 / 官方怎么设计 / 为什么无头卡会选错卡 / 我们查明了什么 / 与旧版选卡 BAT 的区别 / 怎么自己复现」全部写清楚。所有结论标注来源：【官方】微软一手文档、【第三方】公开原帖、【实测】本机对照实验、【推断】未实测的推测。目标是让任何人和后续 AI **搜到就能懂、照着就能验**。
 
-### 2.1 官方路径与键值（微软一手文档，逐字）
+### 2.1 先搞懂 ICD：OpenGL 是怎么找到"该用哪张卡的驱动"的
+
+**ICD = Installable Client Driver（可安装客户端驱动）**。Windows 上的 OpenGL 本身只是一层转发门面 `opengl32.dll`，真正的渲染实现在显卡厂商提供的 ICD 动态库里：
+
+- AMD 的 ICD：`atio6axx.dll` / `atig6pxx.dll`
+- NVIDIA 的 ICD：`nvoglv64.dll`（64 位）/ `nvoglv32.dll`（32 位）
+
+应用调用 `glBegin()` 之类函数时，流程是：
+
+```
+应用 → opengl32.dll（系统转发层）
+     → 读注册表，确定"当前该加载哪个 ICD"
+     → LoadLibrary(那个 DLL) → 真正的 OpenGL 驱动渲染
+```
+
+**关键：这台机器有两张显卡，就有两套 ICD。** 选了 AMD 的 ICD，OpenGL 就画在 RX580 上；选了 NVIDIA 的 ICD，就画在 V100 上。所谓"选卡"，本质就是**决定加载哪个 ICD**。
+
+**这就是无头卡假 FULL 的根源**（详见 §9）：CUDA 用 V100 算帧、OpenGL 若被解析到 RX580 画预览，跨卡 interop 失败 → 达芬奇误报 `GPU memory is full`。所以整个工具箱的核心问题可以归结为一句话——**怎么让 OpenGL 去加载 V100 的 ICD**。
+
+### 2.2 官方路径与键值（微软一手文档，逐字）
 
 - 出处：微软《Loading an OpenGL Installable Client Driver》
   <https://learn.microsoft.com/zh-cn/windows-hardware/drivers/display/loading-an-opengl-installable-client-driver>（文档标识 `ff568203`）
-- 原文要点：「若要查找 OpenGL ICD 的名称，`D3DKMTQueryAdapterInfo` 在以下项中搜索注册表：
+- 原文：「若要查找 OpenGL ICD 的名称，`D3DKMTQueryAdapterInfo` 在以下项中搜索注册表：
   `HKLM\System\CurrentControlSet\Control\Class\{Adapter GUID}\0000\`」
-- 官方列出的值：`OpenGLDriverName`（REG_SZ）、`OpenGLVersion`（REG_DWORD）、`OpenGLFlags`（REG_DWORD），另有 32 位对应 `*_Wow`。
-- 显示适配器类 GUID：`{4D36E968-E325-11CE-BFC1-08002BE10318}`。
+- 官方列出的值：`OpenGLDriverName`（REG_SZ，ICD 的文件名）、`OpenGLVersion`（REG_DWORD）、`OpenGLFlags`（REG_DWORD），另有 64 位系统跑 32 位驱动的 `*_Wow` 对应四项。
+- 显示适配器类 GUID（Khronos / NVIDIA 官方社区交叉印证）：`{4D36E968-E325-11CE-BFC1-08002BE10318}`。每张显卡占一个槽 `\0000`、`\0001`、`\0002`……
 
-**关键事实：微软这篇文档里 `OpenGLVendorName` 出现 0 次**（中英两个语言版本逐字计数）。它是**未被文档记载（undocumented）**的键——本工具箱从未声称"官方写了这个键"。官方记载的是 **per-adapter 槽位架构 + `OpenGLDriverName` 这个正门**。
+**官方推荐的做法**是：显卡驱动安装程序**自动**往自己的槽位注册 ICD（VirtualBox 等软件 ICD 也照此办理），并明确建议**不要手工改注册表**——重装驱动是它给的通用排障方案。
 
-### 2.2 本工具箱实际写的路径与键值（源码 `src/Wbh.Core/Route/IcdApplier.cs`）
+**一条必须说清的事实**：微软这篇文档里 **`OpenGLVendorName` 出现 0 次**（我用 curl 抓了 zh-cn 与 en-us 两个版本、去标签后逐字计数，不是看摘要）。也就是说——官方记载的是 **per-adapter 槽位架构 + `OpenGLDriverName` 这条正门**；`OpenGLVendorName` 是一个**未被文档记载（undocumented）**的键。本工具箱从未声称"官方写了这个键"，我们走的是**同架构下实测撞出来的一条侧门**。
+
+### 2.3 公开世界里"选 OpenGL 用哪张卡"的八类办法（全网调研）
+
+Windows 的 WGL / OpenGL **没有一个官方的选卡 API**。所以所有办法都是绕开它或改写它的输入。调研汇总：
+
+| # | 方法 | 层次 | 官方? | 跨厂商? |
+|---|---|---|---|---|
+| 1 | NVIDIA 控制面板「首选 GPU / OpenGL 渲染 GPU」 | 驱动面板 | ✅ | 否（同厂） |
+| 2 | Windows 设置→图形→高性能 | D3D12 调度 | ✅ | 对 OpenGL 基本无效 |
+| 3 | 导出 `NvOptimusEnablement` / `AmdPowerXpressRequestHighPerformance` | exe 导出表 | 半官方 | 否 |
+| 4 | `WGL_NV_gpu_affinity` / `WGL_AMD_gpu_association` | WGL 扩展 | 厂商规范 | 否（同厂） |
+| 5 | `CreateDCA("\\.\DISPLAYn")` + `SetPixelFormat` 骗 ICD | 未文档化 hack | ❌ | 是 |
+| 6 | Hook `GetMonitorInfo` 改主屏判定 | 未文档化 hack | ❌ | 是 |
+| 7 | 改 `OpenGLDriverName` + MSOGL 回退（旧 BAT 走这条） | 注册表破坏 | ❌ | 是 |
+| 8 | GLOn12 / Mesa 替换 `opengl32.dll` | 兼容层 | 微软/开源 | — |
+
+**认知**：方法 5、6、7 全是未文档化 hack，却被广泛使用——**"undocumented 但有效"在这个领域是常态，不是例外**。本工具箱的方法属于同一类：不动全局、只改一个槽的侧门。
+
+### 2.4 本工具箱实际写的路径与键值（源码 `src/Wbh.Core/Route/IcdApplier.cs`）
 
 | 项 | 值 |
 |---|---|
 | 路径 | `HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\00N\` |
-| 槽位 `N` | 亮机卡（AMD RX580）槽位，**动态解析**（从 `Enum\<实例ID>\Driver` 末段由 `ResolveClassKey` 得出，不写死） |
-| 写入键 | `OpenGLVendorName` = `nvoglv64.dll`（指向 NVIDIA ICD） |
-| 类型 | **REG_MULTI_SZ**（铁律，见下） |
+| 槽位 `N` | 亮机卡（AMD RX580）槽位，**动态解析**：从 `HKLM\SYSTEM\CurrentControlSet\Enum\<实例ID>\Driver` 末段由 `ResolveClassKey` 得出，不写死 |
+| 写入键 | `OpenGLVendorName` = `nvoglv64.dll`（把亮机卡的 OpenGL 调用转交 NVIDIA ICD） |
+| 类型 | **REG_MULTI_SZ**（两条重复路径，见下方铁律） |
 | 配套值 | `OpenGLFlags=3`、`OpenGLVersion=1` |
 | 安全措施 | 写前备份原值 → 写后回读校验 → 六道门禁 → **注册后保持**（不在每次启动时重写） |
 
-> ⚠️ **类型铁律**：若用 `-Type String` 去写 REG_MULTI_SZ 数组，两条路径会被空格拼成一个不存在的路径 → `opengl32.dll` 加载时报 `LoadLibrary failed with error 126`，**整机 OpenGL 报废**。这是 12-10 踩过的真实事故，已固化进回归测试。
+> ⚠️ **类型铁律**：`OpenGLVendorName` 原厂就是 REG_MULTI_SZ（两条重复路径）。若用 `-Type String` 去写，PowerShell 会用空格把两条路径拼成一个不存在的路径 → `opengl32.dll` 拿它 `LoadLibrary` 时报 **`LoadLibrary failed with error 126 (ERROR_MOD_NOT_FOUND)`**，整机 OpenGL 报废。这是 12-10 踩过的真实事故，已固化进回归测试。**写它必须 `-Type MultiString`。**
 
-### 2.3 唯一变量 A/B 证据（为什么确定是它起作用）
+### 2.5 唯一变量 A/B 证据 + 事故反证（为什么确定是它起作用）
 
-实验设计：让 `OpenGLDriverName` **全程保持 AMD 原值不动**、全局 `MSOGL` 键**全程不存在**，**唯一变量只有 `OpenGLVendorName`**：
+**【实测】唯一变量对照实验**：让 `OpenGLDriverName` **全程保持 AMD 原值不动**（`atig6pxx.dll`）、全局 `MSOGL` 键**全程不存在**，**唯一变量只有 `OpenGLVendorName`**：
 
-| 把 `OpenGLVendorName` 设为 | `GL_RENDERER` 结果 |
+| 把 `OpenGLVendorName` 设为 | `GL_RENDERER`（新建进程读） |
 |---|---|
 | AMD 原值 `atio6axx.dll` | `AMD Radeon RX 580 2048SP` |
-| `nvoglv64.dll` | `Tesla V100-SXM2-16GB/PCIe/SSE2`，达芬奇 `Initialized OpenGL 4.5 on 'NVIDIA Tesla V100'`、`Let There Be CUDA Light!`、三条失败标志全无 |
+| `nvoglv64.dll` | `Tesla V100-SXM2-16GB/PCIe/SSE2` |
 
-因变量的变化只能归因于这个唯一变量。**旁证**：2012 年 rush-zone 原帖与 2023 年巴哈姆特帖都描述"ICD loader 读此键决定加载哪个 DLL"，机制同源（一个填 AMD DLL 修 AMD 加载失败，我们填 NVIDIA DLL 来选卡）。
+改后达芬奇日志：`Initialized OpenGL 4.5 on device 'NVIDIA Tesla V100'`、`Let There Be CUDA Light!`、三条失败标志全无。因变量（GL 落点）的变化只能归因于这个唯一变量。若 `OpenGLDriverName` 才是唯一开关，这个结果无法解释——它还指着 AMD，GL 却落在 V100。
 
-**已证伪的旧结论**（保留以便检索）：
-- ❌「V100 没有 DisplayPort、GL 只能落 AMD」——12-10 17:00 实测：屏全在 AMD、V100 output=0，GL 照样落 V100。
-- ❌「nvoglv64 会拒绝 AMD 的 DC」——12-10 17:00：DC 在 AMD，nvoglv64 照样给出 V100 上下文。
-- ❌「GPUDetect 认谁为主 GPU 就决定 GL」——认 V100 为主时 GL 照样落 RX580。
+**【实测】事故反证（独立的第二条证据）**：前面 error 126 事故说明——如果 `opengl32` 根本不读 `OpenGLVendorName`，把它写成什么类型、什么内容都不会触发 `opengl32` 的 `LoadLibrary` 错误。它报错，正说明**它拿这个值去加载 DLL 了**。A/B 对照 + error 126 反证互相独立、互相印证。
 
-### 2.4 与旧版「手动强行选择调用显卡.bat」（SELECT 显卡）对比
+**【第三方】2012 年 rush-zone 原帖**（sT0n3r，Win8 Consumer Preview 时代）逐字：
+
+> "whenever an application requests OpenGL access, AMDs atig6pxx.dll kicks in. It then peeks inside `HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-...}\0000` and loads the OpenGL component as specified by **`OpenGLVendorName`** (64-bit)... the 64-bit registry entry is missing completely —— 修复就是写一条 `.reg`：`"OpenGLVendorName"=hex(7):...atio6axx.dll...`，**no need to restart**."
+
+这条 2012 年公开原帖把三件事一次钉死：① **机制**——ICD 加载时确实读 `OpenGLVendorName` 决定加载哪个组件；② **类型**——`hex(7)` 就是 REG_MULTI_SZ、两条重复路径，与我方原厂基线一字不差；③ **免重启**。它填 `atio6axx.dll` 修 AMD，我们填 `nvoglv64.dll` 选 N 卡——**同一个键、同一个动作，只是 DLL 名不同，"修加载失败"和"指定用哪张卡"是同一机制的两面**。
+
+**【第三方】2023 年巴哈姆特帖**（RX6000 OpenGL 多屏闪烁）也描述"向下找到 `OpenGLVendorName` 和 `OpenGLVendorNameWOW`，不须重新开机即可生效"，机制同源。
+
+### 2.6 路径层的六源交叉验证（"路是官方修的"）
+
+有人可能会说："你这个注册表路径是不是自己编的？"——不是。把六个独立来源的路径逐段核对，与我方代码**一字不差**：
+
+| # | 来源 | 证明了什么 |
+|---|---|---|
+| 1 | 微软 ff568203（一手官方） | 路径模板 `HKLM\...\Control\Class\{Adapter GUID}\0000\` 逐字写死 |
+| 2 | Khronos 论坛 2008 / 2010 两帖 | 真实 GUID `{4D36E968-...}` + `\0000` |
+| 3 | NVIDIA 开发者论坛 2018 | 同 GUID + `\000N` 在 NVIDIA 官方生态被当查询入口 |
+| 4 | Oracle VirtualBox 官方 `AddOGLW8and10x86.reg` | 官方安装包往 `\0000` 写值注册自己的软件 ICD（`VBoxOGL.dll`） |
+| 5 | Khronos OpenCL-ICD-Loader PR #20 | 官方项目拿"OpenGL ICD 就这么查"当类比，复制同一路径结构 |
+| 6 | select_default_GPU + 巴哈姆特 2023 | 开源大规模使用 + 论坛实测命中 `OpenGLVendorName` |
+
+**结论**：`HKLM\...\Control\Class\{4d36e968-...}\000N\` 是微软一手文档 + 五源旁证的**官方路径**，我们逐字符一致，槽号还是从系统动态解析的（不是写死）——**路是官方修的**。但六条里没有一条描述"把计算卡 ICD 填进亮机卡槽、让 GL 跨卡落到 V100"这个用法；官方写的都是各卡注册自己的 ICD 或读版本号——**在路上做的这个转向是自己的**。
+
+### 2.7 与旧版「手动强行选择调用显卡.bat」（SELECT 显卡）对比
 
 旧 BAT（`H:\DOWN\手动强行选择调用显卡.bat`，源自 nethe-GitHub/select_default_GPU）走的是**官方正门 + 全局改法**，与本工具箱**不同**：
 
@@ -109,32 +167,51 @@
 | 备份 / 回读 | 无（另存 `_OpenGLDriverName` 备份键） | 写前备份到文件 + 写后回读校验 + 六道门禁 |
 | DirectX 选卡 | 写 `HKCU\Software\Microsoft\DirectX\UserGpuPreferences` | 不碰 DirectX；靠屏在线状态 + ICD 决定 GL 落点 |
 
-**一句话**：路是官方修的（路径逐字符一致），我们在路上做的转向是自己的（值名 + 单槽 + 免重启 + 备份校验）。GitHub 上四个同类开源项目（select_default_GPU / gpu-selector / TeslaCMP / GLGpuSelect）**没有一个**用 `OpenGLVendorName`——"没人用"不等于"不生效"，只说明这条路冷门。
+**我们相对旧 BAT 更新了什么**：① 从"全局破坏 + 删所有卡的键"改成"**只动亮机卡一个槽**"（影响面从整机缩到一张卡）；② 从"**必须重启**"改成"**免重启、注册后保持**"；③ 从"无备份"改成"**写前备份文件 + 写后回读校验 + 六道门禁**"；④ 明确并固化了 **REG_MULTI_SZ 类型铁律**（旧 BAT 用 `OpenGLDriverName` REG_SZ，不会踩这个坑；我们这个键踩过，已写进测试）。
 
-### 2.5 与另一个 AI 的辩证（照实记录）
+GitHub 上四个同类开源项目（select_default_GPU / gpu-selector / TeslaCMP / GLGpuSelect）**没有一个**用 `OpenGLVendorName`——"没人用"不等于"不生效"，只说明这条路冷门（见 §2.3：这一领域 undocumented hack 本就是常态）。
 
-另一个 AI 曾主张：`OpenGLVendorName` 只是修 AMD 老驱动加载失败的历史补丁、不是选卡开关，选卡只能靠 `OpenGLDriverName`。逐条裁定：
+### 2.8 被证伪的说法 + 可复现实验 + 风险回退
 
-- **路径层：对方对，我方认。** 官方文档确实写的是 `Class\{GUID}\0000` 槽位 + `OpenGLDriverName`。
-- **值名层：对方最终自己承认不成立**——其口径收敛为"只 claim 本机 A/B 实测有效"。
-- **微软文档 0 次命中**印证"该键无官方文档"，但**沉默不等于否定**：它既不支持也不否定这个值名。第三方 2012/2023 帖与本机 A/B 都指向"填哪个 DLL 就加载哪个 ICD"。
+**已证伪（保留以便检索，勿再重复走）**：
 
-### 2.6 时间线（精确到分，区分实测 / 推断）
+- ❌「V100 没有 DisplayPort、GL 只能落 AMD」——12-10 17:00 实测：屏全在 AMD、V100 output=0，GL 照样落 V100。
+- ❌「nvoglv64 会拒绝 AMD 的 DC」——12-10 17:00：DC 在 AMD，nvoglv64 照样给出 V100 上下文。
+- ❌「GPUDetect 认谁为主 GPU 就决定 GL」——认 V100 为主时 GL 照样落 RX580。
+- ⚠️「opengl32 按适配器读 `OpenGLVendorName`」——表述需修正：官方写的是 `OpenGLDriverName`；`OpenGLVendorName` 无官方记载。但本机实测确实由它决定 GL 落点（§2.5）。
+
+**可复现实验（自己验，不靠嘴）**：
+
+```
+实验A（只读、无风险）：管理员运行 VddCtl.exe gltest，新进程建 GL 上下文读 GL_RENDERER。
+实验B（可逆，需备份）：备份 [0000] 槽 OpenGLVendorName（记 ValueKind=MultiString）
+  → gltest（预期 V100）→ 改回原厂 atio6axx.dll（保持 MultiString）→ 新进程 gltest（预期 AMD RX580）
+  → 用备份还原 nvoglv64.dll → gltest（预期变回 V100）。全程 OpenGLDriverName 不动、MSOGL 不建。
+若第4步变 AMD、第5步变回 V100，唯一变量实验成立。
+实验C（勿主动做）：把 OpenGLVendorName 用 -Type String 写数组 → 预期 error 126（12-10 已踩，仅作历史证据）。
+```
+
+**风险与回退（诚实面）**：
+
+- 【推断，非实测】`OpenGLVendorName` 是 undocumented 键，微软未承诺稳定；未来 Windows 更新理论上可能改变其行为。截至本版本本机实测稳定。
+- **回退路线**：若失效，退回公开项目的官方记载路子——把各槽 `OpenGLDriverName` 改名/删成 `_OpenGLDriverName`、在 `MSOGL\DLL` 写 nvoglv64 路径、重启生效（旧 BAT 就是这条）。代价：全局、要重启、影响所有 OpenGL 程序。
+
+### 2.9 时间线（精确到分，区分实测 / 推断）
 
 | 时间 | 事件 | 性质 |
 |---|---|---|
-| 12-06 19:07 | 屏离线成功：`gl=cuda=V100 / interopFails=0`，**当时未写 ICD**（路线 A） | 实测 |
+| 12-06 19:07 | 屏离线成功：`gl=cuda=V100 / interopFails=0`，**当时未写 ICD**（路线 A，代价是物理屏黑约 40 秒） | 实测 |
 | 12-10 16:37 | 原厂干净基线：`GL_RENDERER=AMD Radeon RX 580`；备份 AMD 槽 `OpenGLVendorName=atio6axx.dll`（REG_MULTI_SZ、两条重复） | 实测 |
-| 12-10 17:00 | 改 `OpenGLVendorName→nvoglv64.dll` 后 GL 落 V100、达芬奇跑通（路线 B 诞生） | 实测 |
+| 12-10 17:00 | 改 `OpenGLVendorName→nvoglv64.dll` 后 GL 落 V100、达芬奇跑通（路线 B 诞生：屏在线也能选卡） | 实测 |
 | 12-10 某次 | rollback 用错 `-Type String` 触发 error 126 事故（整机 OpenGL 报废） | 实测事故 |
 | 12-11 03:15 | ICD 改为"注册后保持"，不再每次启动重写 | 设计决策 |
-| 12-11 | 辨析文档逐字核实微软文档"`OpenGLVendorName` 命中 0 次" | 实测核对 |
-| 12-12 14:55–14:58 | 六源交叉核对路径层，我方认"路径与官方一致" | 实测核对 |
-| 12-14 14:1x | 时序核实：19:07 成功与 ICD 无关，确认两条独立机制并存 | 实测核对 |
+| 12-11 04:53–05:08 | 全网调研：微软文档逐字计数（0 次命中）、四个 GPU 选择项目 clone、2012/2023 原帖核实 | 实测核对 |
+| 12-12 14:55–14:58 | 六源交叉验证路径层，逐字符一致（路是官方的） | 实测核对 |
+| 12-14 14:1x | 时序核实：19:07 成功与 ICD 无关，确认路线 A / B 是两条独立机制 | 实测核对 |
+
+**两条路线并存、互不顶替**：路线 A（屏离线）与路线 B（ICD）都能让 GL 落 V100，是先后发现的两种独立办法。12-06 那次成功走的是 A，不是 B；B 是 12-10 才找到的、代价更小的路。本工具箱当前主线是 B。
 
 完整证据档案（含被推翻结论与谁推翻）：源码目录 `辨析-OpenGLVendorName是不是选卡开关-证据链-2026-12-11.md`。
-
----
 
 ## 3. 架构
 
@@ -305,7 +382,7 @@ A：不需要。Zako 控制已用 C# P/Invoke 重写，Python 仅作为可选信
 | [HANDOFF.md](video-handoff/HANDOFF.md) | 交接状态：任务目标、完成工作、关键决策、未决问题 |
 | [VIDEO-CONTENT.md](video-handoff/VIDEO-CONTENT.md) | 内容本体：逐字稿（L 节）、表达红线（M 节）、边界问答（N 节）、日志原文（I 节） |
 | [SCRIPT-STORYBOARD.md](video-handoff/SCRIPT-STORYBOARD.md) | 6–8 分钟深度版逐字稿 + 分镜表 |
-| [SCRIPT-FINAL-三层反转版.md](video-handoff/SCRIPT-FINAL-三层反转版.md) | 三层反转版定稿候选（注意：第三层"归错功劳"讲法存在 12-06/12-10 时序问题，见 §2.6） |
+| [SCRIPT-FINAL-三层反转版.md](video-handoff/SCRIPT-FINAL-三层反转版.md) | 三层反转版定稿候选（视频讲法基于历史路线 A，与当前 ICD 主线的时序差见 §2.9） |
 | [HANDOFF-DELTA-2026-12-13.md](video-handoff/HANDOFF-DELTA-2026-12-13.md) | 交接缺口补全：十处会踩空的地方 + 优先级 |
 | [diagram-1-fake-full.svg](video-handoff/diagram-1-fake-full.svg) | 图1：假 FULL 的真实原因 |
 | [diagram-2-branch.svg](video-handoff/diagram-2-branch.svg) | 图2：UU 与本方案的分叉 |
@@ -365,71 +442,128 @@ MIT — 见 [LICENSE](LICENSE)。
 
 > **Timeline honesty**: the 12-06 19:07 success was Route A (log `gl=cuda=V100 / interopFails=0`, no ICD written yet) — **not** ICD. ICD was discovered on 12-10 as a **second**, cleaner route. The "wrong credit" framing in some videos does not apply to 19:07 — that was a real win, just costly.
 
-## 2. OpenGL ICD technical disclosure (official vs ours vs legacy BAT)
+## 2. OpenGL ICD technical disclosure (from official mechanism to local verification)
 
-> Open-source transparency: below are Microsoft's **verbatim** documentation, what this toolbox **actually writes**, and how it differs from the legacy **select-GPU BAT**, so anyone can verify and search.
+> This project is open source. This chapter explains **what an OpenGL ICD is / how Microsoft designed it / why a headless card picks the wrong one / what we verified / how it differs from the legacy select-GPU BAT / how to reproduce it**. Every claim is tagged: 【Official】Microsoft docs, 【Third-party】public posts, 【Measured】local A/B tests, 【Inferred】untested. Goal: anyone (or any AI) can search this, understand it, and verify it.
 
-### 2.1 Official path and values (Microsoft, verbatim)
+### 2.1 What an ICD is and how OpenGL picks a GPU
+
+**ICD = Installable Client Driver.** On Windows, `opengl32.dll` is only a forwarding shim; the real renderer lives in the GPU vendor's ICD DLL (AMD `atio6axx.dll`/`atig6pxx.dll`, NVIDIA `nvoglv64.dll`).
+
+```
+app → opengl32.dll (shim) → read registry: which ICD? → LoadLibrary(that DLL) → real GL driver
+```
+
+**Two GPUs means two ICDs.** Loading AMD's ICD draws on the RX580; loading NVIDIA's draws on the V100. "Selecting a GPU" is really **choosing which ICD gets loaded**. That is the root of the fake FULL (§9): CUDA computes on the V100 while OpenGL draws on the RX580, cross-GPU interop fails → Resolve misreports `GPU memory is full`.
+
+### 2.2 Official path and values (Microsoft, verbatim)
 
 - Source: Microsoft, *Loading an OpenGL Installable Client Driver* — <https://learn.microsoft.com/en-us/windows-hardware/drivers/display/loading-an-opengl-installable-client-driver> (doc `ff568203`).
 - Verbatim: "To find the name of the OpenGL ICD, `D3DKMTQueryAdapterInfo` searches the registry under `HKLM\System\CurrentControlSet\Control\Class\{Adapter GUID}\0000\`."
-- Official values: `OpenGLDriverName` (REG_SZ), `OpenGLVersion` (REG_DWORD), `OpenGLFlags` (REG_DWORD), plus `*_Wow` for 32-bit. Display adapter class GUID: `{4D36E968-E325-11CE-BFC1-08002BE10318}`.
-- **Key fact: `OpenGLVendorName` appears 0 times in that document** (counted in both language versions). It is **undocumented** — we never claimed Microsoft wrote it.
+- Values: `OpenGLDriverName` (REG_SZ), `OpenGLVersion` (REG_DWORD), `OpenGLFlags` (REG_DWORD), plus `*_Wow` for 32-bit. Display adapter class GUID: `{4D36E968-E325-11CE-BFC1-08002BE10318}`; each GPU gets a slot `\0000`, `\0001`, …
+- **Official recommendation**: the driver installer registers its own ICD automatically; do **not** hand-edit the registry; reinstalling the driver is their generic fix.
+- **Key fact**: `OpenGLVendorName` appears **0 times** in that document (counted verbatim in zh-cn and en-us). Official docs describe the **per-adapter slot architecture + `OpenGLDriverName` (the front door)**; `OpenGLVendorName` is **undocumented**. We never claimed Microsoft wrote it — we use a side door in the same architecture, found by experiment.
 
-### 2.2 What this toolbox actually writes (`src/Wbh.Core/Route/IcdApplier.cs`)
+### 2.3 Eight public ways to pick the OpenGL GPU (literature survey)
+
+Windows has **no official OpenGL GPU-selection API**. Every method works around it:
+
+| # | Method | Layer | Official? | Cross-vendor? |
+|---|---|---|---|---|
+| 1 | NVIDIA control panel "preferred GPU / OpenGL renderer" | driver panel | ✅ | no |
+| 2 | Windows Settings → Graphics → High performance | D3D12 scheduling | ✅ | basically no for OpenGL |
+| 3 | Export `NvOptimusEnablement` / `AmdPowerXpressRequestHighPerformance` | exe exports | semi | no |
+| 4 | `WGL_NV_gpu_affinity` / `WGL_AMD_gpu_association` | WGL extensions | vendor | no |
+| 5 | `CreateDCA("\\.\DISPLAYn")` + `SetPixelFormat` to fool the ICD | undocumented hack | ❌ | yes |
+| 6 | Hook `GetMonitorInfo` to alter primary-display detection | undocumented hack | ❌ | yes |
+| 7 | Rewrite `OpenGLDriverName` + MSOGL fallback (legacy BAT) | registry hack | ❌ | yes |
+| 8 | GLOn12 / Mesa replacing `opengl32.dll` | compatibility layer | MS/open | — |
+
+**Takeaway**: methods 5–7 are undocumented hacks in wide use — "undocumented but works" is normal here, not an exception. Our method is the same class: one slot only, no global change.
+
+### 2.4 What this toolbox writes (`src/Wbh.Core/Route/IcdApplier.cs`)
 
 | Item | Value |
 |---|---|
 | Path | `HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\00N\` |
-| Slot `N` | Display card (AMD RX580) slot, **dynamically resolved** from `Enum\<instance>\Driver` (not hardcoded) |
-| Key written | `OpenGLVendorName` = `nvoglv64.dll` (points to NVIDIA ICD) |
-| Type | **REG_MULTI_SZ** (critical, below) |
+| Slot `N` | Display card (AMD RX580) slot, **dynamically resolved** from `HKLM\...\Enum\<instance>\Driver` (not hardcoded) |
+| Key written | `OpenGLVendorName` = `nvoglv64.dll` (routes the display card's OpenGL to NVIDIA's ICD) |
+| Type | **REG_MULTI_SZ** (two duplicate paths, see the rule below) |
 | Companion values | `OpenGLFlags=3`, `OpenGLVersion=1` |
 | Safety | backup before write → read-back verification → six gates → **kept after registration** |
 
-> ⚠️ **Type rule**: writing the REG_MULTI_SZ array with `-Type String` joins two paths with a space into a nonexistent path → `opengl32.dll` fails `LoadLibrary` with error 126, **breaking OpenGL system-wide**. A real 12-10 incident, now covered by regression tests.
+> ⚠️ **Type rule**: `OpenGLVendorName` is REG_MULTI_SZ at stock (two duplicate paths). Writing it with `-Type String` makes PowerShell join the two paths with a space into a nonexistent name → `opengl32.dll` calls `LoadLibrary` → **`LoadLibrary failed with error 126 (ERROR_MOD_NOT_FOUND)`**, OpenGL broken system-wide. A real 12-10 incident, now locked into regression tests. **Always use `-Type MultiString`.**
 
-### 2.3 Single-variable A/B evidence
+### 2.5 Single-variable A/B + incident counter-evidence
 
-With `OpenGLDriverName` kept at its AMD value throughout and the global `MSOGL` key absent throughout, the **only variable was `OpenGLVendorName`**:
+**【Measured】A/B**: `OpenGLDriverName` kept at its AMD original (`atig6pxx.dll`) throughout, global `MSOGL` absent throughout, **only `OpenGLVendorName` varies**:
 
-| `OpenGLVendorName` set to | `GL_RENDERER` result |
+| `OpenGLVendorName` set to | `GL_RENDERER` (fresh process) |
 |---|---|
 | AMD original `atio6axx.dll` | `AMD Radeon RX 580 2048SP` |
-| `nvoglv64.dll` | `Tesla V100-SXM2-16GB/PCIe/SSE2`; Resolve logs `Initialized OpenGL 4.5 on 'NVIDIA Tesla V100'`, no FULL |
+| `nvoglv64.dll` | `Tesla V100-SXM2-16GB/PCIe/SSE2` |
 
-Corroborated by a 2012 rush-zone post and a 2023 Bahamut post describing the same ICD-loader mechanism. **Falsified old claims**: "V100 has no DC so GL must land on AMD" ❌; "nvoglv64 rejects AMD's DC" ❌; "GPUDetect's primary-GPU flag decides GL" ❌.
+After the change Resolve logs `Initialized OpenGL 4.5 on device 'NVIDIA Tesla V100'`, `Let There Be CUDA Light!`, no failure flags. Since `OpenGLDriverName` still points at AMD yet GL lands on V100, it cannot be the sole switch.
 
-### 2.4 vs the legacy `手动强行选择调用显卡.bat` (select-GPU BAT)
+**【Measured】incident counter-evidence**: if `opengl32` did not read `OpenGLVendorName` at all, writing it with the wrong type could not trigger `opengl32`'s `LoadLibrary` error. That it errored proves **`opengl32` loads a DLL from this value**. A/B and error 126 corroborate independently.
 
-| Item | Legacy BAT (select_default_GPU) | This toolbox ICD method |
+**【Third-party】2012 rush-zone post** (sT0n3r, Win8 CP), verbatim:
+
+> "whenever an application requests OpenGL access, AMDs atig6pxx.dll kicks in. It then peeks inside `HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-...}\0000` and loads the OpenGL component as specified by **`OpenGLVendorName`** (64-bit)... the 64-bit registry entry is missing completely — fix by writing a `.reg`: `"OpenGLVendorName"=hex(7):...atio6axx.dll...`, **no need to restart**."
+
+This nails three things: ① **mechanism** — the ICD loader reads this key to pick a component; ② **type** — `hex(7)` = REG_MULTI_SZ, two duplicate paths, matching our stock baseline; ③ **no reboot**. It fills `atio6axx.dll` to fix AMD; we fill `nvoglv64.dll` to select NVIDIA — same key, same action, different DLL. A 2023 Bahamut post describes the same mechanism for RX6000 multi-monitor flicker.
+
+### 2.6 Six-source cross-check of the path ("the road is Microsoft's")
+
+Six independent sources confirm the path character-for-character, so it is not invented:
+
+| # | Source | Proves |
 |---|---|---|
-| OpenGL key | `OpenGLDriverName` + global `MSOGL\DLL` | Display-card slot `OpenGLVendorName` |
-| Scope | Global (renames all cards' `OpenGLDriverName`, writes global MSOGL) | One display-card slot only; no global change, no deletions |
-| Effect | Requires **reboot** on first use | No reboot; kept after registration |
-| Backup / read-back | None (saves a `_OpenGLDriverName` copy) | File backup + read-back verification + six gates |
-| DirectX selection | Writes `HKCU\...\DirectX\UserGpuPreferences` | Does not touch DirectX |
+| 1 | Microsoft ff568203 (official) | path template `HKLM\...\Control\Class\{Adapter GUID}\0000\` verbatim |
+| 2 | Khronos forums 2008 / 2010 | real GUID `{4D36E968-...}` + `\0000` |
+| 3 | NVIDIA developer forum 2018 | same GUID + `\000N` used as a query entry |
+| 4 | Oracle VirtualBox `AddOGLW8and10x86.reg` | official installer writes its software ICD into `\0000` (`VBoxOGL.dll`) |
+| 5 | Khronos OpenCL-ICD-Loader PR #20 | official project uses "OpenGL ICD is detected this way" as the analogy |
+| 6 | select_default_GPU + Bahamut 2023 | wide open-source use + forum test hitting `OpenGLVendorName` |
 
-In one line: **the road was built by Microsoft (path matches character-for-character); the turn we made on it is ours** (value name + single slot + no reboot + backup/verify). Four similar open-source projects (select_default_GPU / gpu-selector / TeslaCMP / GLGpuSelect) use none of them `OpenGLVendorName` — "nobody uses it" ≠ "it doesn't work", just that this path is obscure.
+**Conclusion**: `HKLM\...\Control\Class\{4d36e968-...}\000N\` is an **official path**, we match it character-for-character and resolve the slot dynamically — **the road was built by Microsoft**. But none of the six describes "putting the compute card's ICD into the display card's slot to land GL cross-GPU on V100" — **the turn on that road is ours**.
 
-### 2.5 The debate with another AI (recorded as-is)
+### 2.7 vs the legacy `手动强行选择调用显卡.bat` (select-GPU BAT)
 
-Another AI argued `OpenGLVendorName` is only a historical patch for old AMD driver load failures, not a card-selection switch, and that only `OpenGLDriverName` selects the card. Verdict: **path layer — they were right, we concede** (official docs indeed describe `Class\{GUID}\0000` + `OpenGLDriverName`); **value-name layer — they eventually conceded it does not hold** (their final stance: "only claim the local A/B is valid"). Microsoft's 0 hits confirm the key is undocumented, but **silence is not denial**.
+| Item | Legacy BAT (select_default_GPU) | This toolbox |
+|---|---|---|
+| OpenGL key | `OpenGLDriverName` + global `MSOGL\DLL` | display-card slot `OpenGLVendorName` |
+| Scope | global (renames/removes all cards' `OpenGLDriverName`, writes global MSOGL) | one display-card slot only |
+| Effect | requires **reboot** on first use | no reboot; kept after registration |
+| Backup / read-back | none (saves a `_OpenGLDriverName` copy) | file backup + read-back verification + six gates |
+| DirectX selection | writes `HKCU\...\DirectX\UserGpuPreferences` | untouched; GL landing set by screen state + ICD |
 
-### 2.6 Timeline (to the minute; measured vs inferred)
+**What we changed vs the old BAT**: ① global breakage → **one slot**; ② **reboot required** → **no reboot, persistent**; ③ no backup → **backup file + read-back + six gates**; ④ codified the **REG_MULTI_SZ type rule** (the old BAT uses REG_SZ `OpenGLDriverName`, so it never hit this pitfall; ours did and now tests for it). Four similar projects (select_default_GPU / gpu-selector / TeslaCMP / GLGpuSelect) use none of them `OpenGLVendorName` — "nobody uses it" ≠ "it doesn't work".
+
+### 2.8 Falsified claims + reproducible experiments + fallback
+
+**Falsified (kept for search)**: "V100 has no DP so GL must land on AMD" ❌ (12-10 17:00: screens all on AMD, GL still V100); "nvoglv64 rejects AMD's DC" ❌; "GPUDetect's primary flag decides GL" ❌ (GL landed on RX580 even when V100 was marked primary). A wording fix: official docs write `OpenGLDriverName`; `OpenGLVendorName` is undocumented — but our A/B shows it decides GL here.
+
+**Reproduce it**: (A) admin `VddCtl.exe gltest` reads `GL_RENDERER` (read-only). (B) back up the slot's `OpenGLVendorName` (note `ValueKind=MultiString`) → gltest (V100) → set stock `atio6axx.dll` (keep MultiString) → fresh gltest (AMD RX580) → restore `nvoglv64.dll` → gltest (V100), with `OpenGLDriverName` and MSOGL untouched. (C) writing it with `-Type String` → error 126 (12-10 incident; do not repeat).
+
+**Risk & fallback**【Inferred, not measured】: `OpenGLVendorName` is undocumented; a future Windows update could change its behavior — stable on this machine as of this version. Fallback if it fails: the documented route the old BAT uses — rename/remove each slot's `OpenGLDriverName` to `_OpenGLDriverName`, put nvoglv64's path in `MSOGL\DLL`, reboot. Cost: global, reboot required, affects all OpenGL apps.
+
+### 2.9 Timeline (to the minute; measured vs inferred)
 
 | Time | Event | Kind |
 |---|---|---|
-| 12-06 19:07 | Screen-offline success `gl=cuda=V100 / interopFails=0`, **no ICD written yet** (Route A) | measured |
+| 12-06 19:07 | Screen-offline success `gl=cuda=V100 / interopFails=0`, **no ICD written yet** (route A, physical screen black ~40 s) | measured |
 | 12-10 16:37 | Stock baseline `GL_RENDERER=AMD Radeon RX 580`; backup AMD slot `OpenGLVendorName=atio6axx.dll` (REG_MULTI_SZ, 2 duplicates) | measured |
-| 12-10 17:00 | Set `OpenGLVendorName→nvoglv64.dll` → GL lands on V100, Resolve runs (Route B born) | measured |
+| 12-10 17:00 | Set `OpenGLVendorName→nvoglv64.dll` → GL on V100, Resolve runs (route B: select GPU with screen online) | measured |
 | 12-10 (later) | rollback with wrong `-Type String` → error 126 incident | measured |
 | 12-11 03:15 | ICD changed to "keep after registration" | design decision |
-| 12-11 | Verbatim check: Microsoft doc has 0 hits for `OpenGLVendorName` | measured |
-| 12-12 14:55–14:58 | Six-source cross-check of path layer; we concede path matches official | measured |
-| 12-14 14:1x | Timeline verification: 19:07 success unrelated to ICD; two independent mechanisms confirmed | measured |
+| 12-11 04:53–05:08 | survey: verbatim doc count (0 hits), four GPU-select projects cloned, 2012/2023 posts verified | measured |
+| 12-12 14:55–14:58 | six-source path cross-check, character-for-character (road is official) | measured |
+| 12-14 14:1x | timeline verification: 19:07 unrelated to ICD; routes A/B are two independent mechanisms | measured |
 
-Full evidence archive (including falsified conclusions and who falsified them): `辨析-OpenGLVendorName是不是选卡开关-证据链-2026-12-11.md`.
+**Two routes coexist** — A (screen offline) and B (ICD) both land GL on V100; B was found later and is cheaper. The 12-06 win used A, not B. The toolbox's main line today is B.
+
+Full evidence archive (including falsified claims): `辨析-OpenGLVendorName是不是选卡开关-证据链-2026-12-11.md`.
 
 ## 3. Architecture
 
