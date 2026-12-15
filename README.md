@@ -281,6 +281,33 @@ GitHub 上四个同类开源项目（select_default_GPU / gpu-selector / TeslaCM
 
 ---
 
+### 2.8e 同类受害软件：判据是「实时 CUDA-GL interop」，不只是达芬奇
+
+> **先立判据，再列名字**：不是「用了 OpenGL + CUDA」就会中招，必须三条同时成立——① 显示/预览走 OpenGL；② 计算走 CUDA；③ **逐帧把 CUDA 结果注册成 GL 纹理显示（实时 interop）**。第三条是分水岭：Blender Cycles 那种「离线渲染出图，存文件」不算；每一帧都要把算出来的纹理交给屏幕才算。
+
+**有实证的同类（按证据强度排）**：
+
+| 软件 / 项目 | 证据 | 判据命中 |
+|---|---|---|
+| **DaVinci Resolve** | 本机实测 + [niri-wm/niri #3511](https://github.com/niri-wm/niri/issues/3511) 逐字三条日志 | ✅ `cudaErrorUnknown`，教科书级 |
+| **moreViz**（科研 / CAVE 立体可视化） | [官方手册原文](https://www.more3d.com/wp-content/uploads/moreViz-Manual-1.pdf)："Transfer of captured OpenGL data between a low-power Intel GPU and a high-power NVIDIA GPU **can cause the moreViz client to show a black screen**"，要求设高性能 GPU 或禁核显 | ✅ 第三方厂商自己承认 |
+| **3D Gaussian Splatting · SIBR viewer** | [GitHub issue](https://gitmemories.com/graphdeco-inria/gaussian-splatting/issues/12?page=2)：Intel 做 display + CUDA 在 RTX 2080 → 黑屏，「CUDA context and OpenGL context are not on the same GPU」；把 viewer 设成 2080 后 105fps | ✅ 逐帧实时渲染 |
+| **cuda-python 图形互操作测试** | [NVIDIA issue #2985](https://gitmemories.com/NVIDIA/cuda-python/issues/2985)：GL context 在非 N 卡上时 `cuGraphicsGLRegisterImage` 返回 **`CUDA_ERROR_UNKNOWN`** | ✅ 与达芬奇日志同一个错误码 |
+| **OptiX SDK 示例 / 多卡 GL 纹理更新程序** | [NVIDIA 开发者论坛](https://forums.developer.nvidia.com/t/exception-caught-when-running-samples-with-two-devices-installed/67903)："Only single CUDA device for GL context supported"；[另一帖](https://forums.developer.nvidia.com/t/update-opengl-texture-on-multi-card-system/347725)：改了 OpenGL rendering GPU 后纹理变黑 | ✅ 双卡 interop 经典翻车 |
+| **ALIEN 科学计算可视化** | [部署记录](https://blog.gitcode.com/385826b281dd42357f2ec6314a813b05.html)：「显示输出与 CUDA 计算使用不同 GPU」→ 注册 OpenGL 图像失败 | ✅ 无头计算卡 + 可视化 |
+
+**最权威的机制佐证（NVIDIA 官方）**：[CUDA Developer Guide for Optimus Platforms](https://docs.nvidia.com/cuda/archive/12.2.1/pdf/Optimus_Developer_Guide.pdf) 原文——
+
+> "If a Direct3D or OpenGL graphics context is created before any CUDA API calls or initialized, the Graphics context may be created on the Intel IGP. **The Intel IGP does not allow Graphics interoperability with CUDA running on the NVIDIA GPU.** If the Graphics context is created on the NVIDIA GPU, then everything will work."
+
+这就是「假 FULL」的官方版表述。NVIDIA 给的解法是建 **NVIDIA 控制面板 application profile**：**笔记本 Optimus 有 NVCP 可用（见上一节对比），数据中心卡（V100）通常没有 NVCP，只剩我们这条键补位**（呼应 §2.8b 坑 3）。
+
+**必须划清的边界**：不是所有「双卡黑屏」都算。[Adobe Bridge 双 2080ti + 4090 全屏预览黑屏](https://community.adobe.com/bug-reports-557/fullscreen-preview-just-black-1501512/index2.html)的 bug 报告**没有 interop 日志佐证**，官方回复是「Adobe 应用不同时用多 GPU」，更像驱动/多卡配置问题——**「看着像」不算，有日志逐字匹配才算**（这也是我们对 niri #3511 措辞降级的原因）。
+
+**结论**：真正中招的是一个软件家族——**实时 CUDA-GL interop 类**：影视调色（达芬奇）、科研 / 医学可视化（moreViz、3DGS viewer、ALIEN）、OptiX 示例等「算完立刻画、逐帧交接」的程序。离线渲染、D3D/Vulkan 程序都不在此列。因此 §2.8c 的「欢迎所有 OpenGL 场景」可以更精准地收窄为：**最该欢迎的是这批实时 interop 软件——和达芬奇同病，也同治。**
+
+---
+
 ### 2.9 时间线（精确到分，区分实测 / 推断）
 
 | 时间 | 事件 | 性质 |
@@ -720,6 +747,33 @@ Six independent sources confirm the path character-for-character, so it is not i
 3. The type must be **REG_MULTI_SZ** — a wrong type kills **system-wide** OpenGL. This toolbox backs up first and restores in one click, so **don't hand-test with `reg add /t REG_SZ`**.
 
 **In one line: the key isn't official, but the door is open.** All compute cards, all OpenGL scenarios — come use it, verify it, help make it solid.
+
+---
+
+### 2.8e Fellow victims: the criterion is "real-time CUDA-GL interop", not just DaVinci
+
+> **Criterion first, names second**: merely "using OpenGL + CUDA" is not enough — three conditions must hold at once: ① display/preview runs on OpenGL; ② compute runs on CUDA; ③ **CUDA results are registered as GL textures for display frame by frame (real-time interop)**. Condition ③ is the dividing line: Blender Cycles ("render offline, save a file") does **not** count; handing computed textures to the screen every frame does.
+
+**Documented cases (by evidence strength)**:
+
+| Software / project | Evidence | Criterion |
+|---|---|---|
+| **DaVinci Resolve** | Measured here + [niri-wm/niri #3511](https://github.com/niri-wm/niri/issues/3511) with three verbatim log lines | ✅ `cudaErrorUnknown`, textbook case |
+| **moreViz** (scientific / CAVE stereo visualization) | [Official manual](https://www.more3d.com/wp-content/uploads/moreViz-Manual-1.pdf): "Transfer of captured OpenGL data between a low-power Intel GPU and a high-power NVIDIA GPU **can cause the moreViz client to show a black screen**"; recommends high-performance GPU or disabling the iGPU | ✅ a vendor admitting it themselves |
+| **3D Gaussian Splatting · SIBR viewer** | [GitHub issue](https://gitmemories.com/graphdeco-inria/gaussian-splatting/issues/12?page=2): Intel display + CUDA on RTX 2080 → black; "CUDA context and OpenGL context are not on the same GPU"; 105 fps after setting the viewer to the 2080 | ✅ real-time frame-by-frame |
+| **cuda-python graphics interop tests** | [NVIDIA issue #2985](https://gitmemories.com/NVIDIA/cuda-python/issues/2985): with a non-NVIDIA GL context, `cuGraphicsGLRegisterImage` returns **`CUDA_ERROR_UNKNOWN`** | ✅ same error code as Resolve |
+| **OptiX SDK samples / multi-card GL texture program** | [NVIDIA developer forum](https://forums.developer.nvidia.com/t/exception-caught-when-running-samples-with-two-devices-installed/67903): "Only single CUDA device for GL context supported"; [another thread](https://forums.developer.nvidia.com/t/update-opengl-texture-on-multi-card-system/347725): texture goes black after changing the OpenGL rendering GPU | ✅ classic dual-GPU interop failure |
+| **ALIEN scientific visualization** | [Deployment notes](https://blog.gitcode.com/385826b281dd42357f2ec6314a813b05.html): display output and CUDA compute on different GPUs → OpenGL image registration fails | ✅ headless compute card + visualization |
+
+**Most authoritative mechanism evidence (NVIDIA official)**: [CUDA Developer Guide for Optimus Platforms](https://docs.nvidia.com/cuda/archive/12.2.1/pdf/Optimus_Developer_Guide.pdf) —
+
+> "If a Direct3D or OpenGL graphics context is created before any CUDA API calls are used or initialized, the Graphics context may be created on the Intel IGP. **The Intel IGP does not allow Graphics interoperability with CUDA running on the NVIDIA GPU.** If the Graphics context is created on the NVIDIA GPU, then everything will work."
+
+That is the official version of "fake FULL". NVIDIA's fix is an **NVIDIA Control Panel application profile**: **Optimus laptops have NVCP (see previous section), datacenter cards (V100) usually do not — leaving only our key to fill the gap** (cf. §2.8b trap 3).
+
+**A boundary that must stay sharp**: not every "dual-GPU black screen" belongs here. The [Adobe Bridge black fullscreen preview with dual 2080ti + 4090](https://community.adobe.com/bug-reports-557/fullscreen-preview-just-black-1501512/index2.html) report has **no interop log evidence**, and the official reply was that Adobe apps don't use more than one GPU — more like a driver/multi-GPU config issue. **"Looks similar" doesn't count; verbatim log matching does** (the same reason we toned down the #3511 wording).
+
+**Conclusion**: the real victims form one software family — **real-time CUDA-GL interop apps**: color grading (DaVinci), scientific/medical visualization (moreViz, 3DGS viewer, ALIEN), OptiX samples — anything that "computes then immediately draws, handing off every frame". Offline renderers and D3D/Vulkan programs are out. So §2.8c's "all OpenGL scenarios welcome" can be sharpened to: **the ones most worth welcoming are these real-time interop apps — same disease as DaVinci, same cure.**
 
 ---
 
