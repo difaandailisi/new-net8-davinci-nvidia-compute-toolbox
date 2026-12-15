@@ -261,6 +261,26 @@ GitHub 上四个同类开源项目（select_default_GPU / gpu-selector / TeslaCM
 
 **一句话**：路径与键值是**系统级、与具体程序无关的**，任何 OpenGL 程序都能蹭；但游戏里只有 OpenGL 那一支能蹭，D3D/Vulkan 游戏要用完全不同的选卡机制；它的作用域是整机，踩错类型会连带全系统 GL 报废。
 
+### 2.8c 开放邀请：欢迎所有计算卡来用这条键
+
+> **先把话说透**：我们用的 `OpenGLVendorName` **不在 NVIDIA 官方记载的八个键里**（§2.2b）——它不是官方键，是一条同架构下实测撞出来的侧门。我们不藏这一点，反而逐字写清楚：正因为不是官方的，才更该把证据、边界和坑全摊开，让谁都能复核、谁都能用。
+
+**这条键不属于 V100，也不属于达芬奇。** 它位于 Windows 显示适配器类键下，读它的是系统 `opengl32.dll`，与具体哪张卡、哪个程序无关。所以——
+
+- **欢迎所有 NVIDIA 计算卡**：Tesla（V100 / P100 / T4 / A100 / H100 …）、Quadro / RTX 专业卡，以及任何你希望把 OpenGL 调用交给 NVIDIA 驱动的卡。**V100 只是我们踩坑的起点，不是适用边界。**
+- **欢迎所有用途**：达芬奇的「假 FULL / 黑预览」只是最初的场景。模拟器（MuMu / 雷电）、老 OpenGL 游戏、Blender / Fusion、MATLAB / 科研可视化、无头串流机——**任何「想让 OpenGL 落到计算卡、而不是亮机卡」的场景**都欢迎来试。
+- **欢迎你来验、来报、来改**：键值和路径来自实测，不是玄学。你用不一样的卡、不一样的程序，跑通了或跑崩了，都欢迎开 issue / PR 告诉我们——**每多一张卡的实测，这条侧门的通用性就多一分底气**。
+
+**三条边界照旧，先读再动手**（对每位新用户都一样诚实）：
+
+1. 只有 **OpenGL** 那一支生效；**D3D / Vulkan 游戏不读这条键**，别指望 3A 大作因此变快。
+2. 卡必须在 **WDDM 模式**；TCC 下图形栈不可用、GL 起不来。
+3. 类型必须是 **REG_MULTI_SZ**，写错会让**整机** OpenGL 报废——本工具箱先备份、可一键恢复，**别手工用 `reg add /t REG_SZ` 去试**。
+
+**一句话：键不是官方的，但门是敞开的。** 所有计算卡、所有 OpenGL 场景，都欢迎来用、来验、来一起把它变扎实。
+
+---
+
 ### 2.9 时间线（精确到分，区分实测 / 推断）
 
 | 时间 | 事件 | 性质 |
@@ -682,6 +702,26 @@ Six independent sources confirm the path character-for-character, so it is not i
 - **error 126** → wrong type; restore the backup immediately.
 
 **In one line**: the path/value is **system-wide and program-agnostic** — any OpenGL app can use it; but among games only the OpenGL branch benefits, D3D/Vulkan need a totally different mechanism, and its scope is the whole machine, so a wrong type kills GL system-wide.
+
+### 2.8c Open invitation: all compute cards welcome
+
+> **Plain first**: the `OpenGLVendorName` key we use **is not among NVIDIA's documented eight keys** (§2.2b) — it is not an official key, but a side door found by experiment inside the same architecture. We don't hide that; we spell it out. Precisely because it is undocumented, the evidence, boundaries and traps are all laid open so anyone can verify it and anyone can use it.
+
+**This key belongs neither to the V100 nor to DaVinci.** It lives under the Windows display-adapter class key and is read by the system `opengl32.dll` — independent of the specific card or program. So:
+
+- **All NVIDIA compute cards are welcome**: Tesla (V100 / P100 / T4 / A100 / H100 …), Quadro / RTX professional cards, and any card whose OpenGL calls you want routed to the NVIDIA driver. **The V100 is where we fell in, not a boundary.**
+- **All use cases are welcome**: DaVinci's "fake FULL / black preview" was only the starting point. Emulators (MuMu / LDPlayer), older OpenGL games, Blender / Fusion, MATLAB / scientific visualization, headless streaming boxes — **any scenario where you want OpenGL to land on the compute card instead of the display card**.
+- **Come verify, report, improve**: the value and path came from measurement, not magic. Different card, different program — if it works or breaks, open an issue / PR and tell us. **Every extra card tested adds weight to how far this side door generalizes.**
+
+**The same three boundaries apply — read before you touch anything** (equally honest for every newcomer):
+
+1. Only the **OpenGL** branch benefits; **D3D / Vulkan games never read this key** — don't expect AAA titles to get faster.
+2. The card must be in **WDDM mode**; under TCC the graphics stack is unavailable and GL won't start.
+3. The type must be **REG_MULTI_SZ** — a wrong type kills **system-wide** OpenGL. This toolbox backs up first and restores in one click, so **don't hand-test with `reg add /t REG_SZ`**.
+
+**In one line: the key isn't official, but the door is open.** All compute cards, all OpenGL scenarios — come use it, verify it, help make it solid.
+
+---
 
 ### 2.9 Timeline (to the minute; measured vs inferred)
 
