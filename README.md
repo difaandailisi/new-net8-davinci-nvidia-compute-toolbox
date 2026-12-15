@@ -230,6 +230,37 @@ GitHub 上四个同类开源项目（select_default_GPU / gpu-selector / TeslaCM
 - 【推断，非实测】`OpenGLVendorName` 是 undocumented 键，微软未承诺稳定；未来 Windows 更新理论上可能改变其行为。截至本版本本机实测稳定。
 - **回退路线**：若失效，退回公开项目的官方记载路子——把各槽 `OpenGLDriverName` 改名/删成 `_OpenGLDriverName`、在 `MSOGL\DLL` 写 nvoglv64 路径、重启生效（旧 BAT 就是这条）。代价：全局、要重启、影响所有 OpenGL 程序。
 
+### 2.8b 通用性：这条键不止服务达芬奇，也不止 V100
+
+**核心事实**：我们改的不是达芬奇的配置，而是**显示适配器类键下的 OpenGL 加载信息**。读它的是微软 `opengl32.dll`（经 `D3DKMTQueryAdapterInfo` + `KMTQAITYPE_UMOPENGLINFO`，见 §2.2b），**任何进程调用 OpenGL 都走这条路，没有进程白名单**。因此设上之后，作用范围是**整机所有 OpenGL 程序**，不限于达芬奇；把值换成任何其他厂商的 ICD DLL（如 AMD 的 `atio6axx.dll`），同样适用于那家显卡——**机制与具体程序、具体卡型号无关**。V100 只是本项目的目标场景，不是这条键的适用边界。
+
+**按程序类型分档（哪些能蹭到、哪些完全无关）**：
+
+| 程序类型 | 这条键是否生效 | 说明 |
+|---|---|---|
+| OpenGL 应用（Blender、Fusion 独立版、OBS 的 GL 路径、MuMu/雷电等模拟器、MATLAB、科研可视化、部分 CAD） | ✅ 生效 | 直接复用，无需改动任何东西；GL 会一并落到你指定的 ICD |
+| D3D11 / D3D12 游戏（绝大多数 3A） | ❌ 完全不生效 | 走 D3D 用户模式驱动（UMD），不读这条 OpenGL 键 |
+| Vulkan 游戏/应用 | ❌ 不生效 | 走 Vulkan loader 自己的 ICD 机制，与 OpenGL ICD 是两套 |
+| 32 位程序 / 老游戏 | ⚠️ 需注意位数 | 64 位进程读 `OpenGLVendorName`；32 位进程在官方架构里对应 `OpenGLDriverNameWow` 一组（§2.2b）。但**本工具箱用的 `OpenGLVendorName` 及其 Wow 对应键均无官方记载**，32 位是否同样吃这条侧门未经本机验证——不要直接照搬"写Wow版就成"的说法 |
+
+> **对游戏场景的准确说法**：只有 **OpenGL 那一支**的游戏/模拟器能蹭到这条键（老 OpenGL 游戏、模拟器、部分独立游戏）；**D3D / Vulkan 游戏一点用都没有**。D3D 选卡是另一套机制——每程序走 `HKCU\Software\Microsoft\DirectX\UserGpuPreferences`（或"设置→系统→显示→图形"给单个 exe 指定高性能），全局走 NVIDIA 控制面板的首选图形处理器，与本键无关。
+
+**四个必须知道的坑**：
+
+1. **类型必须是 REG_MULTI_SZ**（§2.4 铁律）：用 REG_SZ 写会让 `opengl32.dll` 拿拼错的路径去 `LoadLibrary`，报 **error 126**，**整机** OpenGL 报废——不只达芬奇，桌面、浏览器、任何 GL 程序一起挂。正因为作用域是全系统，这个坑的破坏面被放大。
+2. **32/64 位分开**：官方架构里 64 位读 `OpenGLDriverName`、32 位读 `OpenGLDriverNameWow` 一组；本文用的 Vendor 侧门无官方 Wow 记载，32 位程序能否通吃**未验证**，别假设。
+3. **作用域是全局，不能只给一个程序**：这是它相对旧 BAT 的改进（只动亮机卡一个槽、不删全局键、免重启），但本质仍是"整机 OpenGL 都改道"，**不是 per-app**。想只让某个程序生效，官方路子是 NVIDIA 控制面板 → 管理 3D 设置 → 程序设置 → 指定 OpenGL 渲染 GPU；但 **Tesla 数据中心驱动通常不带 NVCP**，这条路在 V100 上走不通，可行的只剩全局注册表，或往程序目录塞 `opengl32.dll` 代理这类更脏的做法。
+4. **TCC vs WDDM**：V100 若处于 **TCC 模式**，D3D/图形栈不可用、GL 也起不来。本方案能跑通的前提是卡在 **WDDM 模式**；换机器或换驱动模式后须重新确认。
+
+**游戏想真跑在 V100 上，还差一步**：即使 GL 落到 V100，画面总要有个地方呈现。**独占全屏 + 无显示输出的卡**需要虚拟显示器（本项目 VDD 那条线），或跨适配器拷贝到亮机卡输出（WDDM 支持，但有额外带宽开销与掉帧）。这也是为什么这套方案对"游戏"的实际价值集中在**无头 / 串流 / 模拟器**场景，而不是替代游戏本。
+
+**想自己验，别先改**：先只读跑一次 GL 上下文读 `GL_RENDERER`（项目自测见 §2.8 实验 A `VddCtl.exe gltest`，或第三方 GPU Caps Viewer / `wglinfo`）：
+- 显示 `Tesla V100` → 该程序吃到了这条键；
+- 显示 `Radeon RX 580` → 它没走 OpenGL（或走的是 D3D/Vulkan），改键对它没意义；
+- 报 **error 126** → 类型写错，立刻还原备份。
+
+**一句话**：路径与键值是**系统级、与具体程序无关的**，任何 OpenGL 程序都能蹭；但游戏里只有 OpenGL 那一支能蹭，D3D/Vulkan 游戏要用完全不同的选卡机制；它的作用域是整机，踩错类型会连带全系统 GL 报废。
+
 ### 2.9 时间线（精确到分，区分实测 / 推断）
 
 | 时间 | 事件 | 性质 |
@@ -623,6 +654,34 @@ Six independent sources confirm the path character-for-character, so it is not i
 **Reproduce it**: (A) admin `VddCtl.exe gltest` reads `GL_RENDERER` (read-only). (B) back up the slot's `OpenGLVendorName` (note `ValueKind=MultiString`) → gltest (V100) → set stock `atio6axx.dll` (keep MultiString) → fresh gltest (AMD RX580) → restore `nvoglv64.dll` → gltest (V100), with `OpenGLDriverName` and MSOGL untouched. (C) writing it with `-Type String` → error 126 (12-10 incident; do not repeat).
 
 **Risk & fallback**【Inferred, not measured】: `OpenGLVendorName` is undocumented; a future Windows update could change its behavior — stable on this machine as of this version. Fallback if it fails: the documented route the old BAT uses — rename/remove each slot's `OpenGLDriverName` to `_OpenGLDriverName`, put nvoglv64's path in `MSOGL\DLL`, reboot. Cost: global, reboot required, affects all OpenGL apps.
+
+### 2.8b Generality: not just DaVinci, not just V100
+
+**Core fact**: what we change is not a DaVinci setting but the **OpenGL loading information under the display-adapter class key**. It is read by Microsoft's `opengl32.dll` (via `D3DKMTQueryAdapterInfo` + `KMTQAITYPE_UMOPENGLINFO`, §2.2b); **every process calling OpenGL goes through this path — there is no per-process whitelist**. So once set, the scope is **every OpenGL program on the machine**, not just DaVinci. Swap the value to any other vendor's ICD DLL (e.g. AMD's `atio6axx.dll`) and it applies to that vendor's cards too — **the mechanism is independent of the specific program and card model**. V100 is this project's target, not the key's boundary.
+
+| Program type | Does this key apply? | Notes |
+|---|---|---|
+| OpenGL apps (Blender, standalone Fusion, OBS GL paths, MuMu/LDPlayer emulators, MATLAB, scientific viz, some CAD) | ✅ Yes | Reuse as-is; GL lands on the chosen ICD too |
+| D3D11 / D3D12 games (most AAA) | ❌ No | Go through the D3D UMD, never read this OpenGL key |
+| Vulkan games/apps | ❌ No | Go through the Vulkan loader's own ICD — a separate mechanism |
+| 32-bit programs / old games | ⚠️ Watch bitness | 64-bit reads `OpenGLVendorName`; in the official layout 32-bit maps to the `OpenGLDriverNameWow` group (§2.2b). **Our `OpenGLVendorName` and its Wow counterpart are undocumented**, and 32-bit support for this side door is **unverified** — don't assume "just write the Wow key" works |
+
+> **Precise statement for games**: only the **OpenGL branch** of games/emulators benefits (old OpenGL games, emulators, some indie titles); **D3D / Vulkan games get nothing**. D3D GPU selection is a separate mechanism — per-app via `HKCU\Software\Microsoft\DirectX\UserGpuPreferences` (or Settings → System → Display → Graphics → assign high performance to an exe), globally via NVIDIA Control Panel's preferred graphics processor. None of that touches this key.
+
+**Four traps**:
+1. **Type must be REG_MULTI_SZ** (§2.4): writing REG_SZ makes `opengl32.dll` `LoadLibrary` a mangled path → **error 126**, and **all** OpenGL on the machine dies — desktop, browsers, every GL app. The system-wide scope amplifies this trap.
+2. **32/64 split**: official layout has 64-bit `OpenGLDriverName` / 32-bit `OpenGLDriverNameWow`; the Vendor side door has no documented Wow key, so 32-bit coverage is **unverified** — don't assume.
+3. **Global, not per-app**: better than the old BAT (one display-card slot, no global delete, no reboot), but still "all OpenGL on the machine rerouted", **not per-app**. For per-app, the official route is NVIDIA Control Panel → Manage 3D Settings → Program Settings → OpenGL rendering GPU; but **Tesla datacenter drivers usually ship without NVCP**, so on V100 that route is unavailable — left with the global registry or a dirtier `opengl32.dll` proxy dropped into the program folder.
+4. **TCC vs WDDM**: a V100 in **TCC mode** has no D3D/graphics stack and GL won't start. This whole scheme assumes **WDDM mode**; re-confirm after switching machines or driver modes.
+
+**Games need one more step**: even with GL on the V100, frames must be presented somewhere. **Exclusive fullscreen on a card with no display output** needs a virtual display (the VDD line of this project) or cross-adapter copy to the display card (WDDM supports it, with extra bandwidth and dropped frames). That's why the practical value for games is in **headless / streaming / emulator** scenarios, not as a gaming-laptop replacement.
+
+**Verify before changing**: first read-only — create a GL context and read `GL_RENDERER` (project self-test §2.8 experiment A `VddCtl.exe gltest`, or GPU Caps Viewer / `wglinfo`):
+- shows `Tesla V100` → the program picked up this key;
+- shows `Radeon RX 580` → it isn't using OpenGL (or uses D3D/Vulkan), the key is irrelevant to it;
+- **error 126** → wrong type; restore the backup immediately.
+
+**In one line**: the path/value is **system-wide and program-agnostic** — any OpenGL app can use it; but among games only the OpenGL branch benefits, D3D/Vulkan need a totally different mechanism, and its scope is the whole machine, so a wrong type kills GL system-wide.
 
 ### 2.9 Timeline (to the minute; measured vs inferred)
 
