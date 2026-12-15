@@ -3,6 +3,8 @@
 # 达芬奇 NVIDIA 计算卡工具箱（C# .NET 8 新版）
 **DaVinci Resolve NVIDIA Compute-GPU Toolbox (C# .NET 8 Edition)**
 
+**Tesla V100 + DaVinci Resolve GPU memory is full / fake FULL / black preview fix** · headless NVIDIA compute card · OpenGL ICD · nvoglv64 · Main Display GPU · CUDA/OpenGL interop on one GPU
+
 **Tesla V100 等无头计算卡跑 DaVinci Resolve 的重写版**
 **A rewrite for running DaVinci Resolve on headless compute cards such as the Tesla V100**
 
